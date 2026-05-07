@@ -149,3 +149,21 @@ export async function updateColumnTitle(
     body: JSON.stringify({ title }),
   });
 }
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  timestamp?: string;
+}
+
+export interface ChatResponse {
+  message: string;
+  board: BoardData;
+}
+
+export async function sendChatMessage(message: string): Promise<ChatResponse> {
+  return apiRequest("/api/chat", {
+    method: "POST",
+    body: JSON.stringify({ message }),
+  });
+}

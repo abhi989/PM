@@ -64,6 +64,17 @@ Access at http://localhost:8000
   - Body: `{"title": "New Title"}`
   - Returns: Updated BoardData
 
+### AI Endpoints (Protected)
+- `POST /api/ai/test` - Test AI connectivity
+  - Body: `{"prompt": "Your question here"}`
+  - Returns: `{"prompt": "...", "response": "...", "model": "..."}`
+  - Uses OpenRouter with `openai/gpt-oss-120b:free` model
+- `POST /api/chat` - Chat with AI about the board
+  - Body: `{"message": "Your natural language request"}`
+  - Returns: `{"message": "AI response", "board": BoardData}`
+  - AI can read board state and make updates (add/update/delete/move cards, rename columns)
+  - Conversation history maintained in database
+
 All protected endpoints require an `Authorization: Bearer <token>` header.
 
 ## Authentication

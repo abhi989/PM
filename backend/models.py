@@ -37,3 +37,48 @@ class MoveCardRequest(BaseModel):
 
 class UpdateColumnRequest(BaseModel):
     title: str
+
+
+class CardToAdd(BaseModel):
+    columnId: str
+    title: str
+    details: str
+
+
+class CardToUpdate(BaseModel):
+    cardId: str
+    title: Optional[str] = None
+    details: Optional[str] = None
+
+
+class CardToMove(BaseModel):
+    cardId: str
+    targetColumnId: str
+    position: int
+
+
+class ColumnToRename(BaseModel):
+    columnId: str
+    title: str
+
+
+class BoardUpdates(BaseModel):
+    cards_to_add: list[CardToAdd] = []
+    cards_to_update: list[CardToUpdate] = []
+    cards_to_delete: list[str] = []
+    cards_to_move: list[CardToMove] = []
+    columns_to_rename: list[ColumnToRename] = []
+
+
+class AIResponse(BaseModel):
+    message: str
+    board_updates: Optional[BoardUpdates] = None
+
+
+class ChatRequest(BaseModel):
+    message: str
+
+
+class ChatResponse(BaseModel):
+    message: str
+    board: BoardData

@@ -5,9 +5,16 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Optional
 import os
+import json
+import secrets
 import auth
 import database
-from models import BoardData, CreateCardRequest, UpdateCardRequest, MoveCardRequest, UpdateColumnRequest, Card
+import ai_client
+import prompts
+from models import (
+    BoardData, CreateCardRequest, UpdateCardRequest, MoveCardRequest, 
+    UpdateColumnRequest, Card, ChatRequest, ChatResponse, AIResponse
+)
 
 app = FastAPI(title="Kanban PM API")
 
@@ -57,6 +64,125 @@ def health_check():
 @app.get("/api/hello")
 def hello():
     return {"message": "Hello from FastAPI!", "version": "0.1.0"}
+
+
+class AITestRequest(BaseModel):
+    prompt: str
+
+
+class AITestResponse(BaseModel):
+    prompt: str
+    response: str
+    model: str
+
+
+@app.post("/api/ai/test", response_model=AITestResponse)
+async def test_ai(request: AITestRequest, user_id: str = Depends(get_current_user)):
+    try:
+        ai_response = await ai_client.get_completion(request.prompt)
+        return AITestResponse(
+            prompt=request.prompt,
+            response=ai_response,
+            model=ai_client.MODEL
+        )
+    except ai_client.AIClientError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/chat", response_model=ChatResponse)
+async def chat(request: ChatRequest, user_id: str = Depends(get_current_user)):
+    board_data = database.get_board(user_id)
+    if not board_data:
+        raise HTTPException(status_code=404, detail="Board not found")
+    
+    chat_history = database.get_chat_history(user_id, limit=20)
+    
+    conversation_history = [
+        {"role": msg["role"], "content": msg["content"]} 
+        for msg in chat_history
+    ]
+    
+    board_json = json.dumps(board_data, indent=2)
+    prompt = f"""Current board state:
+{board_json}
+
+User request: {request.message}
+
+Please respond with a JSON object containing 'message' and optionally 'board_updates'."""
+    
+    try:
+        ai_response_data = await ai_client.get_json_completion(
+            prompt=prompt,
+            system_prompt=prompts.SYSTEM_PROMPT,
+            conversation_history=conversation_history
+        )
+        
+        ai_response = AIResponse(**ai_response_data)
+        
+        database.add_chat_message(user_id, "user", request.message)
+        database.add_chat_message(user_id, "assistant", ai_response.message)
+        
+        if ai_response.board_updates:
+            updates = ai_response.board_updates
+            
+            for card_to_add in updates.cards_to_add:
+                card_id = f"card-{secrets.token_hex(4)}"
+                board_data["cards"][card_id] = {
+                    "id": card_id,
+                    "title": card_to_add.title,
+                    "details": card_to_add.details
+                }
+                for column in board_data["columns"]:
+                    if column["id"] == card_to_add.columnId:
+                        column["cardIds"].append(card_id)
+                        break
+            
+            for card_to_update in updates.cards_to_update:
+                if card_to_update.cardId in board_data["cards"]:
+                    if card_to_update.title is not None:
+                        board_data["cards"][card_to_update.cardId]["title"] = card_to_update.title
+                    if card_to_update.details is not None:
+                        board_data["cards"][card_to_update.cardId]["details"] = card_to_update.details
+            
+            for card_id in updates.cards_to_delete:
+                if card_id in board_data["cards"]:
+                    del board_data["cards"][card_id]
+                    for column in board_data["columns"]:
+                        if card_id in column["cardIds"]:
+                            column["cardIds"].remove(card_id)
+            
+            for card_to_move in updates.cards_to_move:
+                card_id = card_to_move.cardId
+                if card_id in board_data["cards"]:
+                    for column in board_data["columns"]:
+                        if card_id in column["cardIds"]:
+                            column["cardIds"].remove(card_id)
+                            break
+                    
+                    for column in board_data["columns"]:
+                        if column["id"] == card_to_move.targetColumnId:
+                            position = min(card_to_move.position, len(column["cardIds"]))
+                            column["cardIds"].insert(position, card_id)
+                            break
+            
+            for column_to_rename in updates.columns_to_rename:
+                for column in board_data["columns"]:
+                    if column["id"] == column_to_rename.columnId:
+                        column["title"] = column_to_rename.title
+                        break
+            
+            database.save_board(user_id, board_data)
+        
+        return ChatResponse(
+            message=ai_response.message,
+            board=BoardData(**board_data)
+        )
+        
+    except ai_client.AIClientError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Chat processing failed: {str(e)}")
+
 
 @app.post("/api/auth/login", response_model=LoginResponse)
 def login(request: LoginRequest):

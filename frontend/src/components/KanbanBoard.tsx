@@ -13,6 +13,7 @@ import {
 } from "@dnd-kit/core";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
+import { ChatSidebar } from "@/components/ChatSidebar";
 import { moveCard, type BoardData } from "@/lib/kanban";
 import * as api from "@/lib/api";
 
@@ -25,6 +26,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isChatOpen, setIsChatOpen] = useState(false);
 
   useEffect(() => {
     loadBoard();
@@ -149,6 +151,10 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     }
   };
 
+  const handleBoardUpdate = (updatedBoard: api.BoardData) => {
+    setBoard(updatedBoard);
+  };
+
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
 
   if (isLoading) {
@@ -216,6 +222,12 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
                   One board. Five columns. Zero clutter.
                 </p>
               </div>
+              <button
+                onClick={() => setIsChatOpen(true)}
+                className="rounded-full border border-[var(--stroke)] bg-[var(--secondary-purple)] px-6 py-3 text-xs font-semibold uppercase tracking-wide text-white transition hover:brightness-110 shadow-md"
+              >
+                💬 AI Chat
+              </button>
               {onLogout && (
                 <button
                   onClick={onLogout}
@@ -266,6 +278,12 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
           </DragOverlay>
         </DndContext>
       </main>
+
+      <ChatSidebar
+        isOpen={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
+        onBoardUpdate={handleBoardUpdate}
+      />
     </div>
   );
 };
