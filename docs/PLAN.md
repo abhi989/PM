@@ -1,5 +1,42 @@
 # Detailed Implementation Plan
 
+## Project Status: Parts 1-7 Complete (70% Done)
+
+**Completed**: Parts 1-7 (Plan, Scaffolding, Frontend Integration, Auth, Database, Backend API, Full Integration)  
+**Next**: Part 8 (AI Connectivity)
+
+---
+
+## Key Design Decisions
+
+### Architecture
+- **Single Docker Container**: Multi-stage build combining Next.js frontend and FastAPI backend
+- **Static Site Serving**: Next.js exported to static HTML, served by FastAPI from `/backend/static/`
+- **Database**: SQLite with JSON blob storage for board data (simple, sufficient for MVP)
+- **Package Management**: `uv` for Python dependencies in Docker
+
+### Authentication
+- **Token-based Auth**: In-memory session store with `secrets.token_urlsafe()` tokens
+- **Hardcoded Credentials**: `user`/`password` for MVP (database schema supports multiple users)
+- **Session Storage**: Client-side token stored in `sessionStorage`, sent via `Authorization` header
+
+### Data Model
+- **JSON Blob Approach**: Board data stored as single JSON column (simpler than normalized tables for MVP)
+- **Prepopulated Demo Cards**: New users get 8 sample cards across 5 columns for better first impression
+- **Optimistic Updates**: Frontend applies changes immediately with rollback on API errors
+
+### Docker Optimization
+- **Multi-stage Build**: Separate `frontend-builder` stage to avoid shipping Node.js/npm in final image
+- **`.dockerignore`**: Comprehensive exclusions to speed up build context transfer
+- **Volume Mount**: `./data` directory for SQLite persistence across container restarts
+
+### API Design
+- **Relative Paths**: Frontend uses empty string for `API_BASE_URL` (works in Docker)
+- **RESTful Endpoints**: Separate routes for boards, cards, columns with proper HTTP verbs
+- **Error Handling**: Proper status codes (401, 404) and `ApiError` class on frontend
+
+---
+
 ## Part 1: Plan ✓
 
 **Status**: COMPLETE
@@ -287,7 +324,8 @@
    - [x] `GET /api/board`
      - Require auth
      - Fetch board_data JSON for current user
-     - Return BoardData or create default empty board
+     - Return BoardData or create default board with prepopulated demo cards
+     - **Design Decision**: New users get 8 sample cards across 5 columns for better UX
    - [x] `PUT /api/board`
      - Require auth
      - Accept full BoardData JSON
@@ -384,6 +422,7 @@
    - [x] Add loading state with spinner
    - [x] Add error handling with retry button
    - [x] Save on drag end (optimistic update)
+   - [x] **User Feedback**: Added prepopulated demo cards (8 cards across 5 columns) for new users
 
 3. **Update Event Handlers**
    - [x] `handleAddCard` - call `createCard()` API
@@ -657,25 +696,31 @@
 
 ## Summary of Success Metrics
 
-- [ ] Docker container runs entire app (backend + frontend)
-- [ ] Start/stop scripts work on all platforms
-- [ ] User authentication works (hardcoded user/password)
-- [ ] Kanban board persists to SQLite database
-- [ ] All CRUD operations work and persist
-- [ ] AI connectivity verified
-- [ ] AI can read board state
-- [ ] AI can update board via structured outputs
-- [ ] Chat UI is functional and beautiful
-- [ ] All tests pass (unit, integration, e2e)
-- [ ] Code follows coding standards (simple, no over-engineering)
-- [ ] Documentation is minimal and clear
+- [x] Docker container runs entire app (backend + frontend) - **COMPLETE** (Parts 2-3)
+- [x] Start/stop scripts work on all platforms - **COMPLETE** (Part 2)
+- [x] User authentication works (hardcoded user/password) - **COMPLETE** (Part 4)
+- [x] Kanban board persists to SQLite database - **COMPLETE** (Parts 5-6)
+- [x] All CRUD operations work and persist - **COMPLETE** (Parts 6-7)
+- [ ] AI connectivity verified - **PENDING** (Part 8)
+- [ ] AI can read board state - **PENDING** (Part 9)
+- [ ] AI can update board via structured outputs - **PENDING** (Part 9)
+- [ ] Chat UI is functional and beautiful - **PENDING** (Part 10)
+- [~] All tests pass (unit, integration, e2e) - **PARTIAL** (test files created, manual testing done)
+- [x] Code follows coding standards (simple, no over-engineering) - **COMPLETE**
+- [x] Documentation is minimal and clear - **COMPLETE**
 
 ---
 
 ## Next Steps
 
-After user approval of this plan:
-1. Proceed with Part 2 (Scaffolding)
-2. Check off items as completed
-3. Update this document with any changes or learnings
-4. Tag the user for review at major milestones (end of Parts 2, 5, 7, 10)
+**Current Status**: Parts 1-7 complete. Ready to proceed with Part 8 (AI Connectivity).
+
+**Completed Milestones**:
+- ✓ Part 2: Docker scaffolding with FastAPI hello world
+- ✓ Part 5: Database schema designed and approved
+- ✓ Part 7: Full frontend-backend integration with persistence
+
+**Upcoming Milestones**:
+- Part 8: AI connectivity via OpenRouter
+- Part 9: AI board integration with structured outputs
+- Part 10: Beautiful chat UI sidebar (final milestone)
