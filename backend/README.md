@@ -38,7 +38,32 @@ Access at http://localhost:8000
 - `POST /api/auth/logout` - Logout (requires authentication)
 - `GET /api/auth/me` - Get current user info (requires authentication)
 
-### Protected Endpoints
+### Board Endpoints (Protected)
+- `GET /api/board` - Get user's Kanban board
+  - Returns: BoardData with columns and cards
+  - Creates default empty board if none exists
+- `PUT /api/board` - Update entire board
+  - Body: Full BoardData JSON
+  - Returns: Updated BoardData
+
+### Card Endpoints (Protected)
+- `POST /api/cards` - Create new card
+  - Body: `{"columnId": "col-id", "title": "...", "details": "..."}`
+  - Returns: Updated BoardData
+- `PATCH /api/cards/{card_id}` - Update card
+  - Body: `{"title": "...", "details": "..."}` (both optional)
+  - Returns: Updated BoardData
+- `DELETE /api/cards/{card_id}` - Delete card
+  - Returns: Updated BoardData
+- `PATCH /api/cards/{card_id}/move` - Move card
+  - Body: `{"targetColumnId": "col-id", "position": 0}`
+  - Returns: Updated BoardData
+
+### Column Endpoints (Protected)
+- `PATCH /api/columns/{column_id}` - Update column title
+  - Body: `{"title": "New Title"}`
+  - Returns: Updated BoardData
+
 All protected endpoints require an `Authorization: Bearer <token>` header.
 
 ## Authentication

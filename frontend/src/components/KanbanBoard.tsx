@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -13,15 +13,38 @@ import {
 } from "@dnd-kit/core";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
-import { createId, initialData, moveCard, type BoardData } from "@/lib/kanban";
+import { moveCard, type BoardData } from "@/lib/kanban";
+import * as api from "@/lib/api";
 
 type KanbanBoardProps = {
   onLogout?: () => void;
 };
 
 export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
-  const [board, setBoard] = useState<BoardData>(() => initialData);
+  const [board, setBoard] = useState<BoardData | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    loadBoard();
+  }, []);
+
+  const loadBoard = async () => {
+    try {
+      setIsLoading(true);
+      setError(null);
+      const boardData = await api.getBoard();
+      setBoard(boardData);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load board");
+      if (err instanceof Error && err.message.includes("401")) {
+        onLogout?.();
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -29,71 +52,140 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     })
   );
 
-  const cardsById = useMemo(() => board.cards, [board.cards]);
+  const cardsById = useMemo(() => board?.cards || {}, [board?.cards]);
 
   const handleDragStart = (event: DragStartEvent) => {
     setActiveCardId(event.active.id as string);
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
+  const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveCardId(null);
 
-    if (!over || active.id === over.id) {
+    if (!over || active.id === over.id || !board) {
       return;
     }
 
-    setBoard((prev) => ({
-      ...prev,
-      columns: moveCard(prev.columns, active.id as string, over.id as string),
-    }));
+    const activeId = active.id as string;
+    const overId = over.id as string;
+
+    const previousBoard = board;
+    const updatedColumns = moveCard(board.columns, activeId, overId);
+    
+    setBoard({
+      ...board,
+      columns: updatedColumns,
+    });
+
+    try {
+      const targetColumn = updatedColumns.find((col) =>
+        col.cardIds.includes(activeId)
+      );
+      if (targetColumn) {
+        const position = targetColumn.cardIds.indexOf(activeId);
+        const newBoard = await api.moveCard(activeId, targetColumn.id, position);
+        setBoard(newBoard);
+      }
+    } catch (err) {
+      setBoard(previousBoard);
+      setError("Failed to move card");
+    }
   };
 
-  const handleRenameColumn = (columnId: string, title: string) => {
-    setBoard((prev) => ({
-      ...prev,
-      columns: prev.columns.map((column) =>
+  const handleRenameColumn = async (columnId: string, title: string) => {
+    if (!board) return;
+
+    const previousBoard = board;
+    setBoard({
+      ...board,
+      columns: board.columns.map((column) =>
         column.id === columnId ? { ...column, title } : column
       ),
-    }));
+    });
+
+    try {
+      const newBoard = await api.updateColumnTitle(columnId, title);
+      setBoard(newBoard);
+    } catch (err) {
+      setBoard(previousBoard);
+      setError("Failed to update column");
+    }
   };
 
-  const handleAddCard = (columnId: string, title: string, details: string) => {
-    const id = createId("card");
-    setBoard((prev) => ({
-      ...prev,
-      cards: {
-        ...prev.cards,
-        [id]: { id, title, details: details || "No details yet." },
-      },
-      columns: prev.columns.map((column) =>
+  const handleAddCard = async (columnId: string, title: string, details: string) => {
+    try {
+      const newBoard = await api.createCard(columnId, title, details || "No details yet.");
+      setBoard(newBoard);
+    } catch (err) {
+      setError("Failed to create card");
+    }
+  };
+
+  const handleDeleteCard = async (columnId: string, cardId: string) => {
+    if (!board) return;
+
+    const previousBoard = board;
+    setBoard({
+      ...board,
+      cards: Object.fromEntries(
+        Object.entries(board.cards).filter(([id]) => id !== cardId)
+      ),
+      columns: board.columns.map((column) =>
         column.id === columnId
-          ? { ...column, cardIds: [...column.cardIds, id] }
+          ? {
+              ...column,
+              cardIds: column.cardIds.filter((id) => id !== cardId),
+            }
           : column
       ),
-    }));
-  };
-
-  const handleDeleteCard = (columnId: string, cardId: string) => {
-    setBoard((prev) => {
-      return {
-        ...prev,
-        cards: Object.fromEntries(
-          Object.entries(prev.cards).filter(([id]) => id !== cardId)
-        ),
-        columns: prev.columns.map((column) =>
-          column.id === columnId
-            ? {
-                ...column,
-                cardIds: column.cardIds.filter((id) => id !== cardId),
-              }
-            : column
-        ),
-      };
     });
+
+    try {
+      const newBoard = await api.deleteCard(cardId);
+      setBoard(newBoard);
+    } catch (err) {
+      setBoard(previousBoard);
+      setError("Failed to delete card");
+    }
   };
 
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
+
+  if (isLoading) {
+    return (
+      <div className="relative min-h-screen overflow-hidden">
+        <div className="flex min-h-screen items-center justify-center">
+          <div className="text-center">
+            <div className="mb-4 inline-block h-12 w-12 animate-spin rounded-full border-4 border-[var(--primary-blue)] border-t-transparent"></div>
+            <p className="text-sm text-[var(--gray-text)]">Loading board...</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="relative min-h-screen overflow-hidden">
+        <div className="flex min-h-screen items-center justify-center px-6">
+          <div className="w-full max-w-md rounded-[32px] border border-red-200 bg-white/80 p-8 text-center shadow-[var(--shadow)] backdrop-blur">
+            <p className="text-lg font-semibold text-red-600">Error</p>
+            <p className="mt-2 text-sm text-[var(--gray-text)]">{error}</p>
+            <button
+              onClick={loadBoard}
+              className="mt-4 rounded-full bg-[var(--secondary-purple)] px-6 py-2 text-sm font-semibold text-white transition hover:brightness-110"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!board) {
+    return null;
+  }
 
   return (
     <div className="relative overflow-hidden">

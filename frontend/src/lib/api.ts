@@ -1,4 +1,4 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
 
 class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -76,4 +76,76 @@ export async function getCurrentUser(): Promise<{ user_id: string; username: str
 
 export function isAuthenticated(): boolean {
   return !!getAuthToken();
+}
+
+export interface BoardData {
+  columns: Array<{
+    id: string;
+    title: string;
+    cardIds: string[];
+  }>;
+  cards: Record<string, {
+    id: string;
+    title: string;
+    details: string;
+  }>;
+}
+
+export async function getBoard(): Promise<BoardData> {
+  return apiRequest("/api/board");
+}
+
+export async function updateBoard(board: BoardData): Promise<BoardData> {
+  return apiRequest("/api/board", {
+    method: "PUT",
+    body: JSON.stringify(board),
+  });
+}
+
+export async function createCard(
+  columnId: string,
+  title: string,
+  details: string
+): Promise<BoardData> {
+  return apiRequest("/api/cards", {
+    method: "POST",
+    body: JSON.stringify({ columnId, title, details }),
+  });
+}
+
+export async function updateCard(
+  cardId: string,
+  updates: { title?: string; details?: string }
+): Promise<BoardData> {
+  return apiRequest(`/api/cards/${cardId}`, {
+    method: "PATCH",
+    body: JSON.stringify(updates),
+  });
+}
+
+export async function deleteCard(cardId: string): Promise<BoardData> {
+  return apiRequest(`/api/cards/${cardId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function moveCard(
+  cardId: string,
+  targetColumnId: string,
+  position: number
+): Promise<BoardData> {
+  return apiRequest(`/api/cards/${cardId}/move`, {
+    method: "PATCH",
+    body: JSON.stringify({ targetColumnId, position }),
+  });
+}
+
+export async function updateColumnTitle(
+  columnId: string,
+  title: string
+): Promise<BoardData> {
+  return apiRequest(`/api/columns/${columnId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ title }),
+  });
 }
