@@ -1,0 +1,49 @@
+# Node modules
+frontend/node_modules
+frontend/.next
+frontend/out
+node_modules
+
+# Python cache
+backend/__pycache__
+**/__pycache__
+**/*.pyc
+backend/.pytest_cache
+
+# Git
+.git
+.gitignore
+
+# IDE
+.vscode
+.cursor
+.idea
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local data
+data/
+*.db
+*.db-journal
+
+# Environment
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Docs
+docs/
+README.md
+
+# Scripts (not needed in container)
+scripts/
+
+# Test files
+frontend/tests
+backend/tests
+**/*.test.ts
+**/*.test.tsx
+**/*.test.py

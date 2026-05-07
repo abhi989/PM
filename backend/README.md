@@ -1,0 +1,50 @@
+# Kanban PM Backend
+
+FastAPI backend serving the Kanban board application.
+
+## Local Development
+
+```bash
+cd backend
+uv pip install -r pyproject.toml
+uvicorn main:app --reload
+```
+
+## Docker (Production)
+
+From project root:
+
+```bash
+# Windows
+scripts\start.bat
+
+# Mac/Linux
+scripts/start.sh
+```
+
+Access at http://localhost:8000
+
+## API Endpoints
+
+### Public Endpoints
+- `GET /health` - Health check
+- `GET /api/hello` - Test endpoint
+- `GET /docs` - OpenAPI documentation
+
+### Authentication Endpoints
+- `POST /api/auth/login` - Login with username/password
+  - Body: `{"username": "user", "password": "password"}`
+  - Returns: `{"token": "...", "user_id": "1"}`
+- `POST /api/auth/logout` - Logout (requires authentication)
+- `GET /api/auth/me` - Get current user info (requires authentication)
+
+### Protected Endpoints
+All protected endpoints require an `Authorization: Bearer <token>` header.
+
+## Authentication
+
+The MVP uses hardcoded credentials:
+- Username: `user`
+- Password: `password`
+
+Sessions are stored in-memory and will be lost on server restart.
