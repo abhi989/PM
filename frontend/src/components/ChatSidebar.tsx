@@ -111,9 +111,8 @@ export const ChatSidebar = ({ isOpen, onClose, onBoardUpdate }: ChatSidebarProps
           {messages.length === 0 && (
             <div className="flex items-center justify-center h-full">
               <div className="text-center text-[var(--gray-text)] max-w-[280px]">
-                <div className="mb-4 text-4xl">💬</div>
                 <p className="text-sm">
-                  Start a conversation! Ask me to add cards, move tasks, or update your board.
+                  Start a conversation. Ask me to add cards, move tasks, or update your board.
                 </p>
               </div>
             </div>

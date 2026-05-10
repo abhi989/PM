@@ -1,9 +1,9 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Depends, Header
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Optional
+import logging
 import os
 import json
 import secrets
@@ -12,23 +12,23 @@ import database
 import ai_client
 import prompts
 from models import (
-    BoardData, CreateCardRequest, UpdateCardRequest, MoveCardRequest, 
-    UpdateColumnRequest, Card, ChatRequest, ChatResponse, AIResponse
+    BoardData, CreateCardRequest, UpdateCardRequest, MoveCardRequest,
+    UpdateColumnRequest, ChatRequest, ChatResponse, AIResponse
 )
 
-app = FastAPI(title="Kanban PM API")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(name)s %(levelname)s %(message)s",
+)
 
-@app.on_event("startup")
-def startup_event():
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     database.init_db()
+    yield
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+app = FastAPI(title="Kanban PM API", lifespan=lifespan)
 
 
 class LoginRequest(BaseModel):
@@ -60,10 +60,6 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> str:
 @app.get("/health")
 def health_check():
     return {"status": "healthy", "service": "kanban-pm"}
-
-@app.get("/api/hello")
-def hello():
-    return {"message": "Hello from FastAPI!", "version": "0.1.0"}
 
 
 class AITestRequest(BaseModel):
@@ -199,10 +195,6 @@ def logout(user_id: str = Depends(get_current_user), authorization: Optional[str
         auth.invalidate_session(token)
     return {"message": "Logged out successfully"}
 
-@app.get("/api/auth/me")
-def get_current_user_info(user_id: str = Depends(get_current_user)):
-    return {"user_id": user_id, "username": "user"}
-
 
 @app.get("/api/board", response_model=BoardData)
 def get_board(user_id: str = Depends(get_current_user)):
@@ -276,8 +268,7 @@ def create_card(request: CreateCardRequest, user_id: str = Depends(get_current_u
     board_data = database.get_board(user_id)
     if not board_data:
         raise HTTPException(status_code=404, detail="Board not found")
-    
-    import secrets
+
     card_id = f"card-{secrets.token_hex(4)}"
     
     board_data["cards"][card_id] = {

@@ -90,7 +90,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
       }
     } catch (err) {
       setBoard(previousBoard);
-      setError("Failed to move card");
+      setError(err instanceof Error ? err.message : "Failed to move card");
     }
   };
 
@@ -110,7 +110,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
       setBoard(newBoard);
     } catch (err) {
       setBoard(previousBoard);
-      setError("Failed to update column");
+      setError(err instanceof Error ? err.message : "Failed to update column");
     }
   };
 
@@ -119,7 +119,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
       const newBoard = await api.createCard(columnId, title, details || "No details yet.");
       setBoard(newBoard);
     } catch (err) {
-      setError("Failed to create card");
+      setError(err instanceof Error ? err.message : "Failed to create card");
     }
   };
 
@@ -147,7 +147,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
       setBoard(newBoard);
     } catch (err) {
       setBoard(previousBoard);
-      setError("Failed to delete card");
+      setError(err instanceof Error ? err.message : "Failed to delete card");
     }
   };
 
@@ -226,7 +226,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
                 onClick={() => setIsChatOpen(true)}
                 className="rounded-full border border-[var(--stroke)] bg-[var(--secondary-purple)] px-6 py-3 text-xs font-semibold uppercase tracking-wide text-white transition hover:brightness-110 shadow-md"
               >
-                💬 AI Chat
+                AI Chat
               </button>
               {onLogout && (
                 <button

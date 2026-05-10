@@ -54,7 +54,7 @@ Response:
 User: "Move all cards from Backlog to In Progress"
 Response:
 {
-  "message": "I've moved all 3 cards from Backlog to In Progress. You're off to a great start!",
+  "message": "I've moved both cards from Backlog to In Progress. You're off to a great start!",
   "board_updates": {
     "cards_to_move": [
       {"cardId": "card-1", "targetColumnId": "col-progress", "position": 0},

@@ -28,7 +28,6 @@ Access at http://localhost:8000
 
 ### Public Endpoints
 - `GET /health` - Health check
-- `GET /api/hello` - Test endpoint
 - `GET /docs` - OpenAPI documentation
 
 ### Authentication Endpoints
@@ -36,7 +35,6 @@ Access at http://localhost:8000
   - Body: `{"username": "user", "password": "password"}`
   - Returns: `{"token": "...", "user_id": "1"}`
 - `POST /api/auth/logout` - Logout (requires authentication)
-- `GET /api/auth/me` - Get current user info (requires authentication)
 
 ### Board Endpoints (Protected)
 - `GET /api/board` - Get user's Kanban board

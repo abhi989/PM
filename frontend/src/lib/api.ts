@@ -70,10 +70,6 @@ export async function logout(): Promise<void> {
   }
 }
 
-export async function getCurrentUser(): Promise<{ user_id: string; username: string }> {
-  return apiRequest("/api/auth/me");
-}
-
 export function isAuthenticated(): boolean {
   return !!getAuthToken();
 }

@@ -7,7 +7,9 @@
       "PowerShell(Start-Process \"C:\\\\Program Files\\\\Docker\\\\Docker\\\\Docker Desktop.exe\" -ErrorAction SilentlyContinue; Write-Host \"Docker Desktop launch attempted\")",
       "PowerShell(docker info *)",
       "PowerShell(docker exec kanban-pm *)",
-      "PowerShell(docker cp \"C:\\\\Users\\\\AbhishekShah\\\\OneDrive - ELIXIRR\\\\Documents\\\\CursorProjects\\\\pm\\\\backend\\\\tests\\\\test_api.py\" kanban-pm:/app/backend/tests/test_api.py; docker exec kanban-pm sh -c \"rm -rf /app/backend/tests/tests && cd /app/backend && pytest tests/ -v 2>&1\")"
+      "PowerShell(docker cp \"C:\\\\Users\\\\AbhishekShah\\\\OneDrive - ELIXIRR\\\\Documents\\\\CursorProjects\\\\pm\\\\backend\\\\tests\\\\test_api.py\" kanban-pm:/app/backend/tests/test_api.py; docker exec kanban-pm sh -c \"rm -rf /app/backend/tests/tests && cd /app/backend && pytest tests/ -v 2>&1\")",
+      "Bash(git rm *)",
+      "PowerShell($maxWait = 240; $waited = 0; do { Start-Sleep -Seconds 10; $waited += 10; try { $r = Invoke-WebRequest -Uri \"http://localhost:8000/health\" -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop; if \\($r.StatusCode -eq 200\\) { Write-Host \"Container ready after ${waited}s\"; break } } catch { Write-Host \"Waiting for Docker... ${waited}s\" } } while \\($waited -lt $maxWait\\))"
     ]
   }
 }
