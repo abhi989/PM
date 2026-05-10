@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run *)",
+      "Bash(scripts\\\\start.bat)",
+      "PowerShell(Get-Command *)",
+      "PowerShell(Start-Process \"C:\\\\Program Files\\\\Docker\\\\Docker\\\\Docker Desktop.exe\" -ErrorAction SilentlyContinue; Write-Host \"Docker Desktop launch attempted\")",
+      "PowerShell(docker info *)",
+      "PowerShell(docker exec kanban-pm *)",
+      "PowerShell(docker cp \"C:\\\\Users\\\\AbhishekShah\\\\OneDrive - ELIXIRR\\\\Documents\\\\CursorProjects\\\\pm\\\\backend\\\\tests\\\\test_api.py\" kanban-pm:/app/backend/tests/test_api.py; docker exec kanban-pm sh -c \"rm -rf /app/backend/tests/tests && cd /app/backend && pytest tests/ -v 2>&1\")"
+    ]
+  }
+}

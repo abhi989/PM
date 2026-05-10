@@ -100,11 +100,12 @@ def test_update_board(client, auth_token):
 
 
 def test_create_card(client, auth_token):
-    client.get(
+    client.put(
         "/api/board",
+        json={"columns": [{"id": "col-backlog", "title": "Backlog", "cardIds": []}], "cards": {}},
         headers={"Authorization": f"Bearer {auth_token}"}
     )
-    
+
     response = client.post(
         "/api/cards",
         json={"columnId": "col-backlog", "title": "New Card", "details": "Details"},
@@ -112,7 +113,7 @@ def test_create_card(client, auth_token):
     )
     assert response.status_code == 200
     data = response.json()
-    
+
     assert len(data["cards"]) == 1
     card_id = list(data["cards"].keys())[0]
     assert data["cards"][card_id]["title"] == "New Card"
@@ -209,5 +210,5 @@ def test_unauthorized_requests(client):
     ]
     
     for method, url in endpoints:
-        response = getattr(client, method.lower())(url, json={})
+        response = getattr(client, method.lower())(url)
         assert response.status_code == 401
