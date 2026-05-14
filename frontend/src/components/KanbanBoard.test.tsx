@@ -44,6 +44,16 @@ describe("KanbanBoard", () => {
       ),
     }));
     vi.mocked(api.moveCard).mockResolvedValue(baseBoard);
+    vi.mocked(api.updateCard).mockImplementation(async (_b, cardId, updates) => ({
+      ...baseBoard,
+      columns: [
+        { id: "col-backlog", title: "Backlog", cardIds: [cardId] },
+        ...baseBoard.columns.slice(1),
+      ],
+      cards: {
+        [cardId]: { id: cardId, title: updates.title ?? "", details: updates.details ?? "" },
+      },
+    }));
   });
 
   it("renders five columns for the first board", async () => {
@@ -123,5 +133,34 @@ describe("KanbanBoard", () => {
       expect(within(column).queryByText("New card")).not.toBeInTheDocument()
     );
     expect(api.deleteCard).toHaveBeenCalledWith(1, "card-new");
+  });
+
+  it("edits a card through the edit modal", async () => {
+    const boardWithCard: api.BoardData = {
+      ...baseBoard,
+      columns: [
+        { id: "col-backlog", title: "Backlog", cardIds: ["card-x"] },
+        ...baseBoard.columns.slice(1),
+      ],
+      cards: { "card-x": { id: "card-x", title: "Before", details: "Notes" } },
+    };
+    vi.mocked(api.getBoard).mockResolvedValue(boardWithCard);
+
+    render(<KanbanBoard />);
+    await userEvent.click(await screen.findByRole("button", { name: /edit before/i }));
+
+    const dialog = screen.getByRole("dialog", { name: /edit card/i });
+    const titleInput = within(dialog).getByLabelText("Title");
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, "After");
+    await userEvent.click(within(dialog).getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() =>
+      expect(api.updateCard).toHaveBeenCalledWith(
+        1,
+        "card-x",
+        expect.objectContaining({ title: "After" })
+      )
+    );
   });
 });

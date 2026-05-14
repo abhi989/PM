@@ -15,6 +15,7 @@ import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import { ChatSidebar } from "@/components/ChatSidebar";
 import { BoardSwitcher } from "@/components/BoardSwitcher";
+import { CardEditModal } from "@/components/CardEditModal";
 import { moveCard, type BoardData, type CardMeta } from "@/lib/kanban";
 import * as api from "@/lib/api";
 
@@ -27,6 +28,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   const [currentBoardId, setCurrentBoardId] = useState<number | null>(null);
   const [board, setBoard] = useState<BoardData | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -264,12 +266,22 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     }
   };
 
+  const handleUpdateCard = async (
+    cardId: string,
+    updates: { title: string; details: string } & CardMeta
+  ) => {
+    if (currentBoardId === null) return;
+    const newBoard = await api.updateCard(currentBoardId, cardId, updates);
+    setBoard(newBoard);
+  };
+
   const handleBoardUpdate = (updatedBoard: api.BoardData) => {
     setBoard(updatedBoard);
     refreshBoards();
   };
 
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
+  const editingCard = editingCardId ? cardsById[editingCardId] ?? null : null;
 
   if (isLoading) {
     return (
@@ -395,6 +407,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
                 onRename={handleRenameColumn}
                 onAddCard={handleAddCard}
                 onDeleteCard={handleDeleteCard}
+                onEditCard={setEditingCardId}
               />
             ))}
           </section>
@@ -413,6 +426,12 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
         onClose={() => setIsChatOpen(false)}
         onBoardUpdate={handleBoardUpdate}
         boardId={currentBoardId}
+      />
+
+      <CardEditModal
+        card={editingCard}
+        onClose={() => setEditingCardId(null)}
+        onSave={handleUpdateCard}
       />
     </div>
   );
