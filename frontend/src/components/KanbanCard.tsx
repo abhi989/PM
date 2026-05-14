@@ -2,6 +2,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
 import type { Card } from "@/lib/kanban";
+import { CardBadges } from "@/components/CardBadges";
 
 type KanbanCardProps = {
   card: Card;
@@ -43,6 +44,7 @@ export const KanbanCard = ({ card, onDelete }: KanbanCardProps) => {
           <p className="mt-1.5 line-clamp-3 text-[13px] leading-5 text-[var(--gray-text)]">
             {card.details}
           </p>
+          <CardBadges card={card} />
         </div>
         <button
           type="button"

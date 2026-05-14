@@ -71,9 +71,18 @@ def _owned_board(board_id: str, user_id: str) -> dict:
 
 # --- Board mutation helpers (shared by REST + AI chat) ---
 
-def _add_card(board_data: dict, column_id: str, title: str, details: str) -> str:
+_CARD_META_FIELDS = ("priority", "assignee", "dueDate")
+
+
+def _add_card(board_data: dict, column_id: str, title: str, details: str,
+              meta: Optional[dict] = None) -> str:
     card_id = f"card-{secrets.token_hex(4)}"
-    board_data["cards"][card_id] = {"id": card_id, "title": title, "details": details}
+    card = {"id": card_id, "title": title, "details": details}
+    for field in _CARD_META_FIELDS:
+        value = (meta or {}).get(field)
+        if value is not None:
+            card[field] = value
+    board_data["cards"][card_id] = card
     for column in board_data["columns"]:
         if column["id"] == column_id:
             column["cardIds"].append(card_id)
@@ -216,7 +225,11 @@ def delete_board(board_id: int, user_id: str = Depends(get_current_user)):
 def create_card_on_board(board_id: int, request: CreateCardRequest, user_id: str = Depends(get_current_user)):
     board = _owned_board(board_id, user_id)
     data = board["data"]
-    _add_card(data, request.columnId, request.title, request.details)
+    _add_card(data, request.columnId, request.title, request.details, meta={
+        "priority": request.priority,
+        "assignee": request.assignee,
+        "dueDate": request.dueDate,
+    })
     database.save_board(board_id, data)
     return data
 
@@ -231,6 +244,10 @@ def update_card_on_board(board_id: int, card_id: str, request: UpdateCardRequest
         data["cards"][card_id]["title"] = request.title
     if request.details is not None:
         data["cards"][card_id]["details"] = request.details
+    for field in _CARD_META_FIELDS:
+        value = getattr(request, field)
+        if value is not None:
+            data["cards"][card_id][field] = value
     database.save_board(board_id, data)
     return data
 
@@ -303,16 +320,26 @@ Please respond with a JSON object containing 'message' and optionally 'board_upd
 
             for card_to_add in updates.cards_to_add:
                 try:
-                    _add_card(board_data, card_to_add.columnId, card_to_add.title, card_to_add.details)
+                    _add_card(board_data, card_to_add.columnId, card_to_add.title,
+                              card_to_add.details, meta={
+                                  "priority": card_to_add.priority,
+                                  "assignee": card_to_add.assignee,
+                                  "dueDate": card_to_add.dueDate,
+                              })
                 except HTTPException:
                     pass
 
             for card_to_update in updates.cards_to_update:
                 if card_to_update.cardId in board_data["cards"]:
+                    target = board_data["cards"][card_to_update.cardId]
                     if card_to_update.title is not None:
-                        board_data["cards"][card_to_update.cardId]["title"] = card_to_update.title
+                        target["title"] = card_to_update.title
                     if card_to_update.details is not None:
-                        board_data["cards"][card_to_update.cardId]["details"] = card_to_update.details
+                        target["details"] = card_to_update.details
+                    for field in _CARD_META_FIELDS:
+                        value = getattr(card_to_update, field)
+                        if value is not None:
+                            target[field] = value
 
             for card_id in updates.cards_to_delete:
                 if card_id in board_data["cards"]:

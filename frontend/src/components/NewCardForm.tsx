@@ -1,9 +1,16 @@
 import { useState, type FormEvent } from "react";
+import type { CardMeta, Priority } from "@/lib/kanban";
 
-const initialFormState = { title: "", details: "" };
+const initialFormState = {
+  title: "",
+  details: "",
+  priority: "medium" as Priority,
+  assignee: "",
+  dueDate: "",
+};
 
 type NewCardFormProps = {
-  onAdd: (title: string, details: string) => void;
+  onAdd: (title: string, details: string, meta: CardMeta) => void;
 };
 
 export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
@@ -15,10 +22,19 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
     if (!formState.title.trim()) {
       return;
     }
-    onAdd(formState.title.trim(), formState.details.trim());
+    const meta: CardMeta = {
+      priority: formState.priority,
+    };
+    if (formState.assignee.trim()) meta.assignee = formState.assignee.trim();
+    if (formState.dueDate) meta.dueDate = formState.dueDate;
+
+    onAdd(formState.title.trim(), formState.details.trim(), meta);
     setFormState(initialFormState);
     setIsOpen(false);
   };
+
+  const inputClass =
+    "w-full rounded-lg border border-[var(--stroke)] bg-white px-2.5 py-1.5 text-sm text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)]";
 
   return (
     <div className="mt-3">
@@ -30,7 +46,7 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
               setFormState((prev) => ({ ...prev, title: event.target.value }))
             }
             placeholder="Card title"
-            className="w-full rounded-lg border border-[var(--stroke)] bg-white px-2.5 py-1.5 text-sm font-medium text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)]"
+            className={`${inputClass} font-medium`}
             required
             autoFocus
           />
@@ -41,7 +57,41 @@ export const NewCardForm = ({ onAdd }: NewCardFormProps) => {
             }
             placeholder="Details"
             rows={2}
-            className="w-full resize-none rounded-lg border border-[var(--stroke)] bg-white px-2.5 py-1.5 text-sm text-[var(--gray-text)] outline-none transition focus:border-[var(--primary-blue)]"
+            className={`${inputClass} resize-none text-[var(--gray-text)]`}
+          />
+          <div className="flex gap-1.5">
+            <label className="sr-only" htmlFor="new-card-priority">Priority</label>
+            <select
+              id="new-card-priority"
+              aria-label="Priority"
+              value={formState.priority}
+              onChange={(event) =>
+                setFormState((prev) => ({ ...prev, priority: event.target.value as Priority }))
+              }
+              className={`${inputClass} flex-1`}
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+            <input
+              type="date"
+              aria-label="Due date"
+              value={formState.dueDate}
+              onChange={(event) =>
+                setFormState((prev) => ({ ...prev, dueDate: event.target.value }))
+              }
+              className={`${inputClass} flex-1`}
+            />
+          </div>
+          <input
+            value={formState.assignee}
+            onChange={(event) =>
+              setFormState((prev) => ({ ...prev, assignee: event.target.value }))
+            }
+            placeholder="Assignee"
+            aria-label="Assignee"
+            className={inputClass}
           />
           <div className="flex items-center gap-1.5">
             <button

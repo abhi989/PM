@@ -1,7 +1,18 @@
+export type Priority = "low" | "medium" | "high";
+
 export type Card = {
   id: string;
   title: string;
   details: string;
+  priority?: Priority;
+  assignee?: string;
+  dueDate?: string;
+};
+
+export type CardMeta = {
+  priority?: Priority;
+  assignee?: string;
+  dueDate?: string;
 };
 
 export type Column = {

@@ -1,11 +1,16 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, Literal
+
+Priority = Literal["low", "medium", "high"]
 
 
 class Card(BaseModel):
     id: str
     title: str
     details: str
+    priority: Optional[Priority] = None
+    assignee: Optional[str] = None
+    dueDate: Optional[str] = None
 
 
 class Column(BaseModel):
@@ -23,11 +28,17 @@ class CreateCardRequest(BaseModel):
     columnId: str
     title: str
     details: str
+    priority: Optional[Priority] = None
+    assignee: Optional[str] = None
+    dueDate: Optional[str] = None
 
 
 class UpdateCardRequest(BaseModel):
     title: Optional[str] = None
     details: Optional[str] = None
+    priority: Optional[Priority] = None
+    assignee: Optional[str] = None
+    dueDate: Optional[str] = None
 
 
 class MoveCardRequest(BaseModel):
@@ -43,12 +54,18 @@ class CardToAdd(BaseModel):
     columnId: str
     title: str
     details: str
+    priority: Optional[Priority] = None
+    assignee: Optional[str] = None
+    dueDate: Optional[str] = None
 
 
 class CardToUpdate(BaseModel):
     cardId: str
     title: Optional[str] = None
     details: Optional[str] = None
+    priority: Optional[Priority] = None
+    assignee: Optional[str] = None
+    dueDate: Optional[str] = None
 
 
 class CardToMove(BaseModel):

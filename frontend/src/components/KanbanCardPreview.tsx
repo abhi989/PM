@@ -1,4 +1,5 @@
 import type { Card } from "@/lib/kanban";
+import { CardBadges } from "@/components/CardBadges";
 
 type KanbanCardPreviewProps = {
   card: Card;
@@ -12,5 +13,6 @@ export const KanbanCardPreview = ({ card }: KanbanCardPreviewProps) => (
     <p className="mt-1.5 line-clamp-3 text-[13px] leading-5 text-[var(--gray-text)]">
       {card.details}
     </p>
+    <CardBadges card={card} />
   </article>
 );

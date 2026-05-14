@@ -181,6 +181,62 @@ def test_update_column_on_board(client, token):
     assert data["columns"][0]["title"] == "My Backlog"
 
 
+def test_create_card_with_metadata(client, token):
+    board_id = client.post(
+        "/api/boards", json={"name": "Meta"}, headers=auth_headers(token)
+    ).json()["id"]
+
+    data = client.post(
+        f"/api/boards/{board_id}/cards",
+        json={
+            "columnId": "col-todo",
+            "title": "Task",
+            "details": "Do it",
+            "priority": "high",
+            "assignee": "alice",
+            "dueDate": "2026-06-01",
+        },
+        headers=auth_headers(token),
+    ).json()
+    card_id = next(iter(data["cards"]))
+    card = data["cards"][card_id]
+    assert card["priority"] == "high"
+    assert card["assignee"] == "alice"
+    assert card["dueDate"] == "2026-06-01"
+
+
+def test_update_card_metadata(client, token):
+    board_id = client.post(
+        "/api/boards", json={"name": "MetaUpdate"}, headers=auth_headers(token)
+    ).json()["id"]
+    data = client.post(
+        f"/api/boards/{board_id}/cards",
+        json={"columnId": "col-todo", "title": "Task", "details": "D"},
+        headers=auth_headers(token),
+    ).json()
+    card_id = next(iter(data["cards"]))
+
+    data = client.patch(
+        f"/api/boards/{board_id}/cards/{card_id}",
+        json={"priority": "low", "assignee": "bob"},
+        headers=auth_headers(token),
+    ).json()
+    assert data["cards"][card_id]["priority"] == "low"
+    assert data["cards"][card_id]["assignee"] == "bob"
+    # Untouched fields remain.
+    assert data["cards"][card_id]["title"] == "Task"
+
+
+def test_create_card_rejects_invalid_priority(client, token):
+    board_id = client.get("/api/boards", headers=auth_headers(token)).json()[0]["id"]
+    response = client.post(
+        f"/api/boards/{board_id}/cards",
+        json={"columnId": "col-backlog", "title": "T", "details": "D", "priority": "urgent"},
+        headers=auth_headers(token),
+    )
+    assert response.status_code == 422
+
+
 def test_cannot_modify_other_users_cards(client):
     token_a = _register(client, "alice2")
     token_b = _register(client, "bob2")

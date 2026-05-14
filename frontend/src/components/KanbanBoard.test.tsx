@@ -113,7 +113,9 @@ describe("KanbanBoard", () => {
     await userEvent.click(within(column).getByRole("button", { name: /add card/i }));
 
     expect(await within(column).findByText("New card")).toBeInTheDocument();
-    expect(api.createCard).toHaveBeenCalledWith(1, "col-backlog", "New card", "Notes");
+    expect(api.createCard).toHaveBeenCalledWith(1, "col-backlog", "New card", "Notes", {
+      priority: "medium",
+    });
 
     await userEvent.click(within(column).getByRole("button", { name: /delete new card/i }));
 

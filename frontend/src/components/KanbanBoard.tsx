@@ -15,7 +15,7 @@ import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import { ChatSidebar } from "@/components/ChatSidebar";
 import { BoardSwitcher } from "@/components/BoardSwitcher";
-import { moveCard, type BoardData } from "@/lib/kanban";
+import { moveCard, type BoardData, type CardMeta } from "@/lib/kanban";
 import * as api from "@/lib/api";
 
 type KanbanBoardProps = {
@@ -213,14 +213,20 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     }
   };
 
-  const handleAddCard = async (columnId: string, title: string, details: string) => {
+  const handleAddCard = async (
+    columnId: string,
+    title: string,
+    details: string,
+    meta: CardMeta
+  ) => {
     if (currentBoardId === null) return;
     try {
       const newBoard = await api.createCard(
         currentBoardId,
         columnId,
         title,
-        details || "No details yet."
+        details || "No details yet.",
+        meta
       );
       setBoard(newBoard);
       refreshBoards();

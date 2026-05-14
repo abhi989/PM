@@ -100,6 +100,14 @@ export function isAuthenticated(): boolean {
   return !!getAuthToken();
 }
 
+export type Priority = "low" | "medium" | "high";
+
+export interface CardMeta {
+  priority?: Priority;
+  assignee?: string;
+  dueDate?: string;
+}
+
 export interface BoardData {
   columns: Array<{
     id: string;
@@ -110,6 +118,9 @@ export interface BoardData {
     id: string;
     title: string;
     details: string;
+    priority?: Priority;
+    assignee?: string;
+    dueDate?: string;
   }>;
 }
 
@@ -162,18 +173,19 @@ export async function createCard(
   boardId: number,
   columnId: string,
   title: string,
-  details: string
+  details: string,
+  meta: CardMeta = {}
 ): Promise<BoardData> {
   return apiRequest(`/api/boards/${boardId}/cards`, {
     method: "POST",
-    body: JSON.stringify({ columnId, title, details }),
+    body: JSON.stringify({ columnId, title, details, ...meta }),
   });
 }
 
 export async function updateCard(
   boardId: number,
   cardId: string,
-  updates: { title?: string; details?: string }
+  updates: { title?: string; details?: string } & CardMeta
 ): Promise<BoardData> {
   return apiRequest(`/api/boards/${boardId}/cards/${cardId}`, {
     method: "PATCH",
