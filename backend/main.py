@@ -13,7 +13,8 @@ import ai_client
 import prompts
 from models import (
     BoardData, CreateCardRequest, UpdateCardRequest, MoveCardRequest,
-    UpdateColumnRequest, ChatRequest, ChatResponse, AIResponse
+    UpdateColumnRequest, ChatRequest, ChatResponse, AIResponse,
+    RegisterRequest, BoardSummary, CreateBoardRequest, RenameBoardRequest,
 )
 
 logging.basicConfig(
@@ -39,28 +40,317 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     token: str
     user_id: str
+    username: str
 
 
 def get_current_user(authorization: Optional[str] = Header(None)) -> str:
     if not authorization:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    
+
     if not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Invalid authentication scheme")
-    
+
     token = authorization.replace("Bearer ", "")
     user_id = auth.get_user_from_token(token)
-    
+
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
-    
+
     return user_id
+
+
+def _owned_board(board_id: str, user_id: str) -> dict:
+    """Fetch a board, enforcing existence and ownership."""
+    board = database.get_board(board_id)
+    if not board:
+        raise HTTPException(status_code=404, detail="Board not found")
+    if board["user_id"] != str(user_id):
+        raise HTTPException(status_code=403, detail="Not authorized for this board")
+    return board
+
+
+# --- Board mutation helpers (shared by REST + AI chat) ---
+
+def _add_card(board_data: dict, column_id: str, title: str, details: str) -> str:
+    card_id = f"card-{secrets.token_hex(4)}"
+    board_data["cards"][card_id] = {"id": card_id, "title": title, "details": details}
+    for column in board_data["columns"]:
+        if column["id"] == column_id:
+            column["cardIds"].append(card_id)
+            return card_id
+    raise HTTPException(status_code=404, detail="Column not found")
+
+
+def _delete_card(board_data: dict, card_id: str) -> None:
+    del board_data["cards"][card_id]
+    for column in board_data["columns"]:
+        if card_id in column["cardIds"]:
+            column["cardIds"].remove(card_id)
+
+
+def _move_card(board_data: dict, card_id: str, target_column_id: str, position: int) -> None:
+    for column in board_data["columns"]:
+        if card_id in column["cardIds"]:
+            column["cardIds"].remove(card_id)
+            break
+    for column in board_data["columns"]:
+        if column["id"] == target_column_id:
+            pos = min(position, len(column["cardIds"]))
+            column["cardIds"].insert(pos, card_id)
+            return
+    raise HTTPException(status_code=404, detail="Target column not found")
 
 
 @app.get("/health")
 def health_check():
     return {"status": "healthy", "service": "kanban-pm"}
 
+
+# --- Auth ---
+
+@app.post("/api/auth/register", response_model=LoginResponse)
+def register(request: RegisterRequest):
+    username = request.username.strip()
+    if len(username) < 3:
+        raise HTTPException(status_code=400, detail="Username must be at least 3 characters")
+    if len(request.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+
+    user_id = database.create_user(username, request.password)
+    if user_id is None:
+        raise HTTPException(status_code=409, detail="Username already taken")
+
+    database.create_board(user_id, "My Board", database.default_board_data())
+    token = auth.create_session(user_id)
+    return LoginResponse(token=token, user_id=str(user_id), username=username)
+
+
+@app.post("/api/auth/login", response_model=LoginResponse)
+def login(request: LoginRequest):
+    user = database.get_user_by_username(request.username)
+    if not user or not auth.verify_password(request.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    token = auth.create_session(user["id"])
+    return LoginResponse(token=token, user_id=str(user["id"]), username=user["username"])
+
+
+@app.post("/api/auth/logout")
+def logout(user_id: str = Depends(get_current_user), authorization: Optional[str] = Header(None)):
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.replace("Bearer ", "")
+        auth.invalidate_session(token)
+    return {"message": "Logged out successfully"}
+
+
+@app.get("/api/auth/me")
+def me(user_id: str = Depends(get_current_user)):
+    user = database.get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+
+# --- Boards ---
+
+@app.get("/api/boards", response_model=list[BoardSummary])
+def list_boards(user_id: str = Depends(get_current_user)):
+    boards = database.list_boards(user_id)
+    if not boards:
+        # Ensure every user always has at least one board.
+        database.get_or_create_default_board(user_id)
+        boards = database.list_boards(user_id)
+    return boards
+
+
+@app.post("/api/boards", response_model=BoardSummary)
+def create_board(request: CreateBoardRequest, user_id: str = Depends(get_current_user)):
+    name = request.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Board name is required")
+    board_id = database.create_board(user_id, name, database.empty_board_data())
+    for board in database.list_boards(user_id):
+        if board["id"] == board_id:
+            return board
+    raise HTTPException(status_code=500, detail="Board creation failed")
+
+
+@app.get("/api/boards/{board_id}", response_model=BoardData)
+def get_board_by_id(board_id: int, user_id: str = Depends(get_current_user)):
+    return _owned_board(board_id, user_id)["data"]
+
+
+@app.put("/api/boards/{board_id}", response_model=BoardData)
+def update_board_by_id(board_id: int, board: BoardData, user_id: str = Depends(get_current_user)):
+    _owned_board(board_id, user_id)
+    board_dict = board.model_dump()
+    database.save_board(board_id, board_dict)
+    return board_dict
+
+
+@app.patch("/api/boards/{board_id}", response_model=BoardSummary)
+def rename_board(board_id: int, request: RenameBoardRequest, user_id: str = Depends(get_current_user)):
+    _owned_board(board_id, user_id)
+    name = request.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Board name is required")
+    database.rename_board(board_id, name)
+    for board in database.list_boards(user_id):
+        if board["id"] == board_id:
+            return board
+    raise HTTPException(status_code=404, detail="Board not found")
+
+
+@app.delete("/api/boards/{board_id}")
+def delete_board(board_id: int, user_id: str = Depends(get_current_user)):
+    _owned_board(board_id, user_id)
+    if len(database.list_boards(user_id)) <= 1:
+        raise HTTPException(status_code=400, detail="Cannot delete your only board")
+    database.delete_board(board_id)
+    return {"message": "Board deleted"}
+
+
+# --- Board-scoped cards & columns ---
+
+@app.post("/api/boards/{board_id}/cards", response_model=BoardData)
+def create_card_on_board(board_id: int, request: CreateCardRequest, user_id: str = Depends(get_current_user)):
+    board = _owned_board(board_id, user_id)
+    data = board["data"]
+    _add_card(data, request.columnId, request.title, request.details)
+    database.save_board(board_id, data)
+    return data
+
+
+@app.patch("/api/boards/{board_id}/cards/{card_id}", response_model=BoardData)
+def update_card_on_board(board_id: int, card_id: str, request: UpdateCardRequest, user_id: str = Depends(get_current_user)):
+    board = _owned_board(board_id, user_id)
+    data = board["data"]
+    if card_id not in data["cards"]:
+        raise HTTPException(status_code=404, detail="Card not found")
+    if request.title is not None:
+        data["cards"][card_id]["title"] = request.title
+    if request.details is not None:
+        data["cards"][card_id]["details"] = request.details
+    database.save_board(board_id, data)
+    return data
+
+
+@app.delete("/api/boards/{board_id}/cards/{card_id}", response_model=BoardData)
+def delete_card_on_board(board_id: int, card_id: str, user_id: str = Depends(get_current_user)):
+    board = _owned_board(board_id, user_id)
+    data = board["data"]
+    if card_id not in data["cards"]:
+        raise HTTPException(status_code=404, detail="Card not found")
+    _delete_card(data, card_id)
+    database.save_board(board_id, data)
+    return data
+
+
+@app.patch("/api/boards/{board_id}/cards/{card_id}/move", response_model=BoardData)
+def move_card_on_board(board_id: int, card_id: str, request: MoveCardRequest, user_id: str = Depends(get_current_user)):
+    board = _owned_board(board_id, user_id)
+    data = board["data"]
+    if card_id not in data["cards"]:
+        raise HTTPException(status_code=404, detail="Card not found")
+    _move_card(data, card_id, request.targetColumnId, request.position)
+    database.save_board(board_id, data)
+    return data
+
+
+@app.patch("/api/boards/{board_id}/columns/{column_id}", response_model=BoardData)
+def update_column_on_board(board_id: int, column_id: str, request: UpdateColumnRequest, user_id: str = Depends(get_current_user)):
+    board = _owned_board(board_id, user_id)
+    data = board["data"]
+    for column in data["columns"]:
+        if column["id"] == column_id:
+            column["title"] = request.title
+            break
+    else:
+        raise HTTPException(status_code=404, detail="Column not found")
+    database.save_board(board_id, data)
+    return data
+
+
+# --- AI chat (board-scoped) ---
+
+async def _run_chat(board_id: int, board_data: dict, message: str) -> ChatResponse:
+    chat_history = database.get_chat_history(board_id, limit=20)
+    conversation_history = [
+        {"role": msg["role"], "content": msg["content"]} for msg in chat_history
+    ]
+
+    board_json = json.dumps(board_data, indent=2)
+    prompt = f"""Current board state:
+{board_json}
+
+User request: {message}
+
+Please respond with a JSON object containing 'message' and optionally 'board_updates'."""
+
+    try:
+        ai_response_data = await ai_client.get_json_completion(
+            prompt=prompt,
+            system_prompt=prompts.SYSTEM_PROMPT,
+            conversation_history=conversation_history,
+        )
+        ai_response = AIResponse(**ai_response_data)
+
+        database.add_chat_message(board_id, "user", message)
+        database.add_chat_message(board_id, "assistant", ai_response.message)
+
+        if ai_response.board_updates:
+            updates = ai_response.board_updates
+
+            for card_to_add in updates.cards_to_add:
+                try:
+                    _add_card(board_data, card_to_add.columnId, card_to_add.title, card_to_add.details)
+                except HTTPException:
+                    pass
+
+            for card_to_update in updates.cards_to_update:
+                if card_to_update.cardId in board_data["cards"]:
+                    if card_to_update.title is not None:
+                        board_data["cards"][card_to_update.cardId]["title"] = card_to_update.title
+                    if card_to_update.details is not None:
+                        board_data["cards"][card_to_update.cardId]["details"] = card_to_update.details
+
+            for card_id in updates.cards_to_delete:
+                if card_id in board_data["cards"]:
+                    _delete_card(board_data, card_id)
+
+            for card_to_move in updates.cards_to_move:
+                if card_to_move.cardId in board_data["cards"]:
+                    try:
+                        _move_card(board_data, card_to_move.cardId,
+                                   card_to_move.targetColumnId, card_to_move.position)
+                    except HTTPException:
+                        pass
+
+            for column_to_rename in updates.columns_to_rename:
+                for column in board_data["columns"]:
+                    if column["id"] == column_to_rename.columnId:
+                        column["title"] = column_to_rename.title
+                        break
+
+            database.save_board(board_id, board_data)
+
+        return ChatResponse(message=ai_response.message, board=BoardData(**board_data))
+
+    except ai_client.AIClientError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Chat processing failed: {str(e)}")
+
+
+@app.post("/api/boards/{board_id}/chat", response_model=ChatResponse)
+async def chat_on_board(board_id: int, request: ChatRequest, user_id: str = Depends(get_current_user)):
+    board = _owned_board(board_id, user_id)
+    return await _run_chat(board_id, board["data"], request.message)
+
+
+# --- AI test ---
 
 class AITestRequest(BaseModel):
     prompt: str
@@ -76,302 +366,60 @@ class AITestResponse(BaseModel):
 async def test_ai(request: AITestRequest, user_id: str = Depends(get_current_user)):
     try:
         ai_response = await ai_client.get_completion(request.prompt)
-        return AITestResponse(
-            prompt=request.prompt,
-            response=ai_response,
-            model=ai_client.MODEL
-        )
+        return AITestResponse(prompt=request.prompt, response=ai_response, model=ai_client.MODEL)
     except ai_client.AIClientError as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+# --- Legacy single-board routes (operate on the user's default board) ---
 
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest, user_id: str = Depends(get_current_user)):
-    board_data = database.get_board(user_id)
-    if not board_data:
-        raise HTTPException(status_code=404, detail="Board not found")
-    
-    chat_history = database.get_chat_history(user_id, limit=20)
-    
-    conversation_history = [
-        {"role": msg["role"], "content": msg["content"]} 
-        for msg in chat_history
-    ]
-    
-    board_json = json.dumps(board_data, indent=2)
-    prompt = f"""Current board state:
-{board_json}
-
-User request: {request.message}
-
-Please respond with a JSON object containing 'message' and optionally 'board_updates'."""
-    
-    try:
-        ai_response_data = await ai_client.get_json_completion(
-            prompt=prompt,
-            system_prompt=prompts.SYSTEM_PROMPT,
-            conversation_history=conversation_history
-        )
-        
-        ai_response = AIResponse(**ai_response_data)
-        
-        database.add_chat_message(user_id, "user", request.message)
-        database.add_chat_message(user_id, "assistant", ai_response.message)
-        
-        if ai_response.board_updates:
-            updates = ai_response.board_updates
-            
-            for card_to_add in updates.cards_to_add:
-                card_id = f"card-{secrets.token_hex(4)}"
-                board_data["cards"][card_id] = {
-                    "id": card_id,
-                    "title": card_to_add.title,
-                    "details": card_to_add.details
-                }
-                for column in board_data["columns"]:
-                    if column["id"] == card_to_add.columnId:
-                        column["cardIds"].append(card_id)
-                        break
-            
-            for card_to_update in updates.cards_to_update:
-                if card_to_update.cardId in board_data["cards"]:
-                    if card_to_update.title is not None:
-                        board_data["cards"][card_to_update.cardId]["title"] = card_to_update.title
-                    if card_to_update.details is not None:
-                        board_data["cards"][card_to_update.cardId]["details"] = card_to_update.details
-            
-            for card_id in updates.cards_to_delete:
-                if card_id in board_data["cards"]:
-                    del board_data["cards"][card_id]
-                    for column in board_data["columns"]:
-                        if card_id in column["cardIds"]:
-                            column["cardIds"].remove(card_id)
-            
-            for card_to_move in updates.cards_to_move:
-                card_id = card_to_move.cardId
-                if card_id in board_data["cards"]:
-                    for column in board_data["columns"]:
-                        if card_id in column["cardIds"]:
-                            column["cardIds"].remove(card_id)
-                            break
-                    
-                    for column in board_data["columns"]:
-                        if column["id"] == card_to_move.targetColumnId:
-                            position = min(card_to_move.position, len(column["cardIds"]))
-                            column["cardIds"].insert(position, card_id)
-                            break
-            
-            for column_to_rename in updates.columns_to_rename:
-                for column in board_data["columns"]:
-                    if column["id"] == column_to_rename.columnId:
-                        column["title"] = column_to_rename.title
-                        break
-            
-            database.save_board(user_id, board_data)
-        
-        return ChatResponse(
-            message=ai_response.message,
-            board=BoardData(**board_data)
-        )
-        
-    except ai_client.AIClientError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Chat processing failed: {str(e)}")
-
-
-@app.post("/api/auth/login", response_model=LoginResponse)
-def login(request: LoginRequest):
-    if not auth.validate_credentials(request.username, request.password):
-        raise HTTPException(status_code=401, detail="Invalid username or password")
-    
-    token = auth.create_session(request.username)
-    return LoginResponse(token=token, user_id="1")
-
-@app.post("/api/auth/logout")
-def logout(user_id: str = Depends(get_current_user), authorization: Optional[str] = Header(None)):
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization.replace("Bearer ", "")
-        auth.invalidate_session(token)
-    return {"message": "Logged out successfully"}
+    board = database.get_or_create_default_board(user_id)
+    return await _run_chat(board["id"], board["data"], request.message)
 
 
 @app.get("/api/board", response_model=BoardData)
 def get_board(user_id: str = Depends(get_current_user)):
-    board_data = database.get_board(user_id)
-    if not board_data:
-        default_board = {
-            "columns": [
-                {"id": "col-backlog", "title": "Backlog", "cardIds": ["card-1", "card-2"]},
-                {"id": "col-discovery", "title": "Discovery", "cardIds": ["card-3"]},
-                {"id": "col-progress", "title": "In Progress", "cardIds": ["card-4", "card-5"]},
-                {"id": "col-review", "title": "Review", "cardIds": ["card-6"]},
-                {"id": "col-done", "title": "Done", "cardIds": ["card-7", "card-8"]},
-            ],
-            "cards": {
-                "card-1": {
-                    "id": "card-1",
-                    "title": "Align roadmap themes",
-                    "details": "Draft quarterly themes with impact statements and metrics.",
-                },
-                "card-2": {
-                    "id": "card-2",
-                    "title": "Gather customer signals",
-                    "details": "Review support tags, sales notes, and churn feedback.",
-                },
-                "card-3": {
-                    "id": "card-3",
-                    "title": "Prototype analytics view",
-                    "details": "Sketch initial dashboard layout and key drill-downs.",
-                },
-                "card-4": {
-                    "id": "card-4",
-                    "title": "Refine status language",
-                    "details": "Standardize column labels and tone across the board.",
-                },
-                "card-5": {
-                    "id": "card-5",
-                    "title": "Design card layout",
-                    "details": "Add hierarchy and spacing for scanning dense lists.",
-                },
-                "card-6": {
-                    "id": "card-6",
-                    "title": "QA micro-interactions",
-                    "details": "Verify hover, focus, and loading states.",
-                },
-                "card-7": {
-                    "id": "card-7",
-                    "title": "Ship marketing page",
-                    "details": "Final copy approved and asset pack delivered.",
-                },
-                "card-8": {
-                    "id": "card-8",
-                    "title": "Close onboarding sprint",
-                    "details": "Document release notes and share internally.",
-                },
-            }
-        }
-        database.save_board(user_id, default_board)
-        return default_board
-    return board_data
+    return database.get_or_create_default_board(user_id)["data"]
 
 
 @app.put("/api/board", response_model=BoardData)
 def update_board(board: BoardData, user_id: str = Depends(get_current_user)):
+    default = database.get_or_create_default_board(user_id)
     board_dict = board.model_dump()
-    database.save_board(user_id, board_dict)
-    return board
+    database.save_board(default["id"], board_dict)
+    return board_dict
 
 
 @app.post("/api/cards", response_model=BoardData)
 def create_card(request: CreateCardRequest, user_id: str = Depends(get_current_user)):
-    board_data = database.get_board(user_id)
-    if not board_data:
-        raise HTTPException(status_code=404, detail="Board not found")
-
-    card_id = f"card-{secrets.token_hex(4)}"
-    
-    board_data["cards"][card_id] = {
-        "id": card_id,
-        "title": request.title,
-        "details": request.details
-    }
-    
-    for column in board_data["columns"]:
-        if column["id"] == request.columnId:
-            column["cardIds"].append(card_id)
-            break
-    else:
-        raise HTTPException(status_code=404, detail="Column not found")
-    
-    database.save_board(user_id, board_data)
-    return board_data
+    board = database.get_or_create_default_board(user_id)
+    return create_card_on_board(board["id"], request, user_id)
 
 
 @app.patch("/api/cards/{card_id}", response_model=BoardData)
 def update_card(card_id: str, request: UpdateCardRequest, user_id: str = Depends(get_current_user)):
-    board_data = database.get_board(user_id)
-    if not board_data:
-        raise HTTPException(status_code=404, detail="Board not found")
-    
-    if card_id not in board_data["cards"]:
-        raise HTTPException(status_code=404, detail="Card not found")
-    
-    if request.title is not None:
-        board_data["cards"][card_id]["title"] = request.title
-    if request.details is not None:
-        board_data["cards"][card_id]["details"] = request.details
-    
-    database.save_board(user_id, board_data)
-    return board_data
+    board = database.get_or_create_default_board(user_id)
+    return update_card_on_board(board["id"], card_id, request, user_id)
 
 
 @app.delete("/api/cards/{card_id}", response_model=BoardData)
 def delete_card(card_id: str, user_id: str = Depends(get_current_user)):
-    board_data = database.get_board(user_id)
-    if not board_data:
-        raise HTTPException(status_code=404, detail="Board not found")
-    
-    if card_id not in board_data["cards"]:
-        raise HTTPException(status_code=404, detail="Card not found")
-    
-    del board_data["cards"][card_id]
-    
-    for column in board_data["columns"]:
-        if card_id in column["cardIds"]:
-            column["cardIds"].remove(card_id)
-    
-    database.save_board(user_id, board_data)
-    return board_data
+    board = database.get_or_create_default_board(user_id)
+    return delete_card_on_board(board["id"], card_id, user_id)
 
 
 @app.patch("/api/cards/{card_id}/move", response_model=BoardData)
 def move_card(card_id: str, request: MoveCardRequest, user_id: str = Depends(get_current_user)):
-    board_data = database.get_board(user_id)
-    if not board_data:
-        raise HTTPException(status_code=404, detail="Board not found")
-    
-    if card_id not in board_data["cards"]:
-        raise HTTPException(status_code=404, detail="Card not found")
-    
-    source_column = None
-    for column in board_data["columns"]:
-        if card_id in column["cardIds"]:
-            source_column = column
-            column["cardIds"].remove(card_id)
-            break
-    
-    target_column = None
-    for column in board_data["columns"]:
-        if column["id"] == request.targetColumnId:
-            target_column = column
-            break
-    
-    if not target_column:
-        raise HTTPException(status_code=404, detail="Target column not found")
-    
-    position = min(request.position, len(target_column["cardIds"]))
-    target_column["cardIds"].insert(position, card_id)
-    
-    database.save_board(user_id, board_data)
-    return board_data
+    board = database.get_or_create_default_board(user_id)
+    return move_card_on_board(board["id"], card_id, request, user_id)
 
 
 @app.patch("/api/columns/{column_id}", response_model=BoardData)
 def update_column(column_id: str, request: UpdateColumnRequest, user_id: str = Depends(get_current_user)):
-    board_data = database.get_board(user_id)
-    if not board_data:
-        raise HTTPException(status_code=404, detail="Board not found")
-    
-    for column in board_data["columns"]:
-        if column["id"] == column_id:
-            column["title"] = request.title
-            break
-    else:
-        raise HTTPException(status_code=404, detail="Column not found")
-    
-    database.save_board(user_id, board_data)
-    return board_data
+    board = database.get_or_create_default_board(user_id)
+    return update_column_on_board(board["id"], column_id, request, user_id)
 
 
 static_dir = os.path.join(os.path.dirname(__file__), "static")

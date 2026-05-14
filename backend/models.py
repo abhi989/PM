@@ -82,3 +82,24 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     message: str
     board: BoardData
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    password: str
+
+
+class BoardSummary(BaseModel):
+    id: int
+    name: str
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+    card_count: int
+
+
+class CreateBoardRequest(BaseModel):
+    name: str
+
+
+class RenameBoardRequest(BaseModel):
+    name: str

@@ -1,0 +1,194 @@
+import os
+import tempfile
+import pytest
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from fastapi.testclient import TestClient
+import auth
+import database
+from main import app
+
+
+@pytest.fixture
+def temp_db(monkeypatch):
+    temp_dir = tempfile.mkdtemp()
+    temp_db_path = os.path.join(temp_dir, "test_kanban.db")
+    monkeypatch.setattr("database.DB_PATH", temp_db_path)
+    auth.tokens.clear()
+    database.init_db()
+    yield temp_db_path
+    if os.path.exists(temp_db_path):
+        os.remove(temp_db_path)
+
+
+@pytest.fixture
+def client(temp_db):
+    return TestClient(app)
+
+
+def _register(client, username):
+    response = client.post(
+        "/api/auth/register", json={"username": username, "password": "password123"}
+    )
+    return response.json()["token"]
+
+
+@pytest.fixture
+def token(client):
+    return _register(client, "owner")
+
+
+def auth_headers(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_list_boards_requires_auth(client):
+    assert client.get("/api/boards").status_code == 401
+
+
+def test_new_user_has_one_board(client, token):
+    boards = client.get("/api/boards", headers=auth_headers(token)).json()
+    assert len(boards) == 1
+    assert boards[0]["name"] == "My Board"
+
+
+def test_create_board(client, token):
+    response = client.post(
+        "/api/boards", json={"name": "Sprint 1"}, headers=auth_headers(token)
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "Sprint 1"
+
+    boards = client.get("/api/boards", headers=auth_headers(token)).json()
+    assert len(boards) == 2
+
+
+def test_create_board_blank_name(client, token):
+    response = client.post(
+        "/api/boards", json={"name": "   "}, headers=auth_headers(token)
+    )
+    assert response.status_code == 400
+
+
+def test_get_board_by_id(client, token):
+    board_id = client.post(
+        "/api/boards", json={"name": "Detail"}, headers=auth_headers(token)
+    ).json()["id"]
+
+    response = client.get(f"/api/boards/{board_id}", headers=auth_headers(token))
+    assert response.status_code == 200
+    data = response.json()
+    assert "columns" in data and "cards" in data
+
+
+def test_rename_board(client, token):
+    board_id = client.get("/api/boards", headers=auth_headers(token)).json()[0]["id"]
+    response = client.patch(
+        f"/api/boards/{board_id}", json={"name": "Renamed"}, headers=auth_headers(token)
+    )
+    assert response.status_code == 200
+    assert response.json()["name"] == "Renamed"
+
+
+def test_delete_board(client, token):
+    board_id = client.post(
+        "/api/boards", json={"name": "Disposable"}, headers=auth_headers(token)
+    ).json()["id"]
+
+    response = client.delete(f"/api/boards/{board_id}", headers=auth_headers(token))
+    assert response.status_code == 200
+    boards = client.get("/api/boards", headers=auth_headers(token)).json()
+    assert len(boards) == 1
+
+
+def test_cannot_delete_only_board(client, token):
+    board_id = client.get("/api/boards", headers=auth_headers(token)).json()[0]["id"]
+    response = client.delete(f"/api/boards/{board_id}", headers=auth_headers(token))
+    assert response.status_code == 400
+
+
+def test_board_isolation_between_users(client):
+    token_a = _register(client, "alice")
+    token_b = _register(client, "bob")
+
+    board_a = client.get("/api/boards", headers=auth_headers(token_a)).json()[0]["id"]
+
+    # Bob cannot read Alice's board.
+    response = client.get(f"/api/boards/{board_a}", headers=auth_headers(token_b))
+    assert response.status_code == 403
+
+    # Bob cannot delete or rename it either.
+    assert client.patch(
+        f"/api/boards/{board_a}", json={"name": "hacked"}, headers=auth_headers(token_b)
+    ).status_code == 403
+    assert client.delete(
+        f"/api/boards/{board_a}", headers=auth_headers(token_b)
+    ).status_code == 403
+
+
+def test_get_missing_board(client, token):
+    response = client.get("/api/boards/999999", headers=auth_headers(token))
+    assert response.status_code == 404
+
+
+def test_card_lifecycle_on_board(client, token):
+    board_id = client.post(
+        "/api/boards", json={"name": "Cards"}, headers=auth_headers(token)
+    ).json()["id"]
+
+    # create
+    data = client.post(
+        f"/api/boards/{board_id}/cards",
+        json={"columnId": "col-todo", "title": "Task", "details": "Do it"},
+        headers=auth_headers(token),
+    ).json()
+    card_id = next(iter(data["cards"]))
+    assert data["cards"][card_id]["title"] == "Task"
+
+    # update
+    data = client.patch(
+        f"/api/boards/{board_id}/cards/{card_id}",
+        json={"title": "Updated"},
+        headers=auth_headers(token),
+    ).json()
+    assert data["cards"][card_id]["title"] == "Updated"
+
+    # move
+    data = client.patch(
+        f"/api/boards/{board_id}/cards/{card_id}/move",
+        json={"targetColumnId": "col-done", "position": 0},
+        headers=auth_headers(token),
+    ).json()
+    done = next(c for c in data["columns"] if c["id"] == "col-done")
+    assert card_id in done["cardIds"]
+
+    # delete
+    data = client.delete(
+        f"/api/boards/{board_id}/cards/{card_id}", headers=auth_headers(token)
+    ).json()
+    assert card_id not in data["cards"]
+
+
+def test_update_column_on_board(client, token):
+    board_id = client.get("/api/boards", headers=auth_headers(token)).json()[0]["id"]
+    data = client.patch(
+        f"/api/boards/{board_id}/columns/col-backlog",
+        json={"title": "My Backlog"},
+        headers=auth_headers(token),
+    ).json()
+    assert data["columns"][0]["title"] == "My Backlog"
+
+
+def test_cannot_modify_other_users_cards(client):
+    token_a = _register(client, "alice2")
+    token_b = _register(client, "bob2")
+    board_a = client.get("/api/boards", headers=auth_headers(token_a)).json()[0]["id"]
+
+    response = client.post(
+        f"/api/boards/{board_a}/cards",
+        json={"columnId": "col-backlog", "title": "x", "details": "y"},
+        headers=auth_headers(token_b),
+    )
+    assert response.status_code == 403

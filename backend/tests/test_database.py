@@ -22,80 +22,129 @@ def temp_db(monkeypatch):
 def test_init_db_creates_tables(temp_db):
     with database.get_db() as conn:
         cursor = conn.cursor()
-        
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")
         tables = {row[0] for row in cursor.fetchall()}
-        
         assert "users" in tables
         assert "boards" in tables
         assert "chat_messages" in tables
 
 
-def test_init_db_creates_default_user(temp_db):
-    with database.get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT username FROM users WHERE username = ?", ("user",))
-        user = cursor.fetchone()
-        
-        assert user is not None
-        assert user[0] == "user"
+def test_init_db_creates_default_user_with_hash(temp_db):
+    user = database.get_user_by_username("user")
+    assert user is not None
+    assert user["username"] == "user"
+    # Default password must be stored hashed, not in plaintext.
+    assert "$" in user["password_hash"]
+    assert user["password_hash"] != "password"
+
+
+def test_create_user_and_lookup(temp_db):
+    user_id = database.create_user("alice", "secret123")
+    assert user_id is not None
+
+    user = database.get_user_by_username("alice")
+    assert user["id"] == user_id
+
+    by_id = database.get_user_by_id(user_id)
+    assert by_id["username"] == "alice"
+
+
+def test_create_user_duplicate_returns_none(temp_db):
+    assert database.create_user("bob", "secret123") is not None
+    assert database.create_user("bob", "other123") is None
+
+
+def test_create_and_list_boards(temp_db):
+    user_id = database.create_user("carol", "secret123")
+    b1 = database.create_board(user_id, "Roadmap")
+    b2 = database.create_board(user_id, "Bugs")
+
+    boards = database.list_boards(user_id)
+    assert [b["id"] for b in boards] == [b1, b2]
+    assert {b["name"] for b in boards} == {"Roadmap", "Bugs"}
+    assert all(b["card_count"] == 0 for b in boards)
+
+
+def test_boards_are_isolated_by_user(temp_db):
+    u1 = database.create_user("u1", "secret123")
+    u2 = database.create_user("u2", "secret123")
+    database.create_board(u1, "U1 Board")
+
+    assert len(database.list_boards(u1)) == 1
+    assert len(database.list_boards(u2)) == 0
+
+
+def test_get_board_returns_owner_and_data(temp_db):
+    user_id = database.create_user("dave", "secret123")
+    board_id = database.create_board(user_id, "Work", database.default_board_data())
+
+    board = database.get_board(board_id)
+    assert board["user_id"] == str(user_id)
+    assert board["name"] == "Work"
+    assert len(board["data"]["columns"]) == 5
 
 
 def test_get_board_nonexistent(temp_db):
-    result = database.get_board("999")
-    assert result is None
+    assert database.get_board(99999) is None
 
 
-def test_save_and_get_board(temp_db):
-    board_data = {
-        "columns": [{"id": "col-1", "title": "Test", "cardIds": []}],
-        "cards": {}
+def test_save_and_rename_board(temp_db):
+    user_id = database.create_user("erin", "secret123")
+    board_id = database.create_board(user_id, "Initial")
+
+    new_data = {
+        "columns": [{"id": "col-1", "title": "Test", "cardIds": ["card-1"]}],
+        "cards": {"card-1": {"id": "card-1", "title": "Card", "details": "D"}},
     }
-    
-    database.save_board("1", board_data)
-    
-    result = database.get_board("1")
-    assert result == board_data
+    database.save_board(board_id, new_data)
+    database.rename_board(board_id, "Renamed")
+
+    board = database.get_board(board_id)
+    assert board["name"] == "Renamed"
+    assert board["data"] == new_data
 
 
-def test_update_existing_board(temp_db):
-    board_data = {
-        "columns": [{"id": "col-1", "title": "Test", "cardIds": []}],
-        "cards": {}
-    }
-    
-    database.save_board("1", board_data)
-    
-    updated_board = {
-        "columns": [{"id": "col-1", "title": "Updated", "cardIds": ["card-1"]}],
-        "cards": {"card-1": {"id": "card-1", "title": "Card", "details": "Details"}}
-    }
-    
-    database.save_board("1", updated_board)
-    
-    result = database.get_board("1")
-    assert result == updated_board
-    assert result["columns"][0]["title"] == "Updated"
+def test_delete_board_removes_chat(temp_db):
+    user_id = database.create_user("frank", "secret123")
+    board_id = database.create_board(user_id, "Temp")
+    database.add_chat_message(board_id, "user", "hello")
+
+    database.delete_board(board_id)
+    assert database.get_board(board_id) is None
+    assert database.get_chat_history(board_id) == []
 
 
-def test_add_and_get_chat_messages(temp_db):
-    database.add_chat_message("1", "user", "Hello")
-    database.add_chat_message("1", "assistant", "Hi there")
-    
-    messages = database.get_chat_history("1")
-    
-    assert len(messages) == 2
-    assert messages[0]["role"] == "user"
-    assert messages[0]["content"] == "Hello"
-    assert messages[1]["role"] == "assistant"
-    assert messages[1]["content"] == "Hi there"
+def test_get_or_create_default_board(temp_db):
+    user_id = database.create_user("grace", "secret123")
+    board = database.get_or_create_default_board(user_id)
+    assert board["name"] == "My Board"
+    # Calling again returns the same board, not a new one.
+    again = database.get_or_create_default_board(user_id)
+    assert again["id"] == board["id"]
+    assert len(database.list_boards(user_id)) == 1
+
+
+def test_chat_messages_scoped_to_board(temp_db):
+    user_id = database.create_user("heidi", "secret123")
+    b1 = database.create_board(user_id, "B1")
+    b2 = database.create_board(user_id, "B2")
+
+    database.add_chat_message(b1, "user", "Hello")
+    database.add_chat_message(b1, "assistant", "Hi there")
+    database.add_chat_message(b2, "user", "Other board")
+
+    msgs1 = database.get_chat_history(b1)
+    assert [m["content"] for m in msgs1] == ["Hello", "Hi there"]
+    msgs2 = database.get_chat_history(b2)
+    assert [m["content"] for m in msgs2] == ["Other board"]
 
 
 def test_get_chat_history_limit(temp_db):
+    user_id = database.create_user("ivan", "secret123")
+    board_id = database.create_board(user_id, "B")
     for i in range(10):
-        database.add_chat_message("1", "user", f"Message {i}")
-    
-    messages = database.get_chat_history("1", limit=5)
-    
+        database.add_chat_message(board_id, "user", f"Message {i}")
+
+    messages = database.get_chat_history(board_id, limit=5)
     assert len(messages) == 5
     assert messages[0]["content"] == "Message 0"
