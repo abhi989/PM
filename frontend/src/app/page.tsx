@@ -10,6 +10,10 @@ export default function Home() {
   const [authenticated, setAuthenticated] = useState(false);
 
   useEffect(() => {
+    // Auth state lives in sessionStorage, which is unavailable during SSR.
+    // Reading it on mount and gating render on `mounted` avoids a hydration
+    // mismatch between the server (always logged out) and the client.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true);
     setAuthenticated(isAuthenticated());
   }, []);
