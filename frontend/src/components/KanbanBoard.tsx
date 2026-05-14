@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useCallback } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -14,6 +14,7 @@ import {
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import { ChatSidebar } from "@/components/ChatSidebar";
+import { BoardSwitcher } from "@/components/BoardSwitcher";
 import { moveCard, type BoardData } from "@/lib/kanban";
 import * as api from "@/lib/api";
 
@@ -22,31 +23,81 @@ type KanbanBoardProps = {
 };
 
 export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
+  const [boards, setBoards] = useState<api.BoardSummary[]>([]);
+  const [currentBoardId, setCurrentBoardId] = useState<number | null>(null);
   const [board, setBoard] = useState<BoardData | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const username = typeof window !== "undefined" ? api.getCurrentUsername() : null;
 
-  useEffect(() => {
-    loadBoard();
-  }, []);
-
-  const loadBoard = async () => {
-    try {
-      setIsLoading(true);
-      setError(null);
-      const boardData = await api.getBoard();
-      setBoard(boardData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load board");
+  const handleAuthError = useCallback(
+    (err: unknown) => {
       if (err instanceof Error && err.message.includes("401")) {
         onLogout?.();
+        return true;
       }
-    } finally {
-      setIsLoading(false);
+      return false;
+    },
+    [onLogout]
+  );
+
+  const refreshBoards = useCallback(async () => {
+    try {
+      const list = await api.getBoards();
+      setBoards(list);
+      return list;
+    } catch (err) {
+      handleAuthError(err);
+      return [];
     }
-  };
+  }, [handleAuthError]);
+
+  useEffect(() => {
+    const init = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
+        const list = await api.getBoards();
+        setBoards(list);
+        if (list.length > 0) {
+          setCurrentBoardId(list[0].id);
+        } else {
+          setIsLoading(false);
+        }
+      } catch (err) {
+        if (!handleAuthError(err)) {
+          setError(err instanceof Error ? err.message : "Failed to load boards");
+        }
+        setIsLoading(false);
+      }
+    };
+    init();
+  }, [handleAuthError]);
+
+  useEffect(() => {
+    if (currentBoardId === null) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
+        const boardData = await api.getBoard(currentBoardId);
+        if (!cancelled) setBoard(boardData);
+      } catch (err) {
+        if (!cancelled && !handleAuthError(err)) {
+          setError(err instanceof Error ? err.message : "Failed to load board");
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentBoardId, handleAuthError]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -56,6 +107,49 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
 
   const cardsById = useMemo(() => board?.cards || {}, [board?.cards]);
 
+  const handleSelectBoard = (boardId: number) => {
+    if (boardId !== currentBoardId) {
+      setCurrentBoardId(boardId);
+    }
+  };
+
+  const handleCreateBoard = async (name: string) => {
+    try {
+      const created = await api.createBoard(name);
+      await refreshBoards();
+      setCurrentBoardId(created.id);
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setError(err instanceof Error ? err.message : "Failed to create board");
+      }
+    }
+  };
+
+  const handleRenameBoard = async (boardId: number, name: string) => {
+    try {
+      await api.renameBoard(boardId, name);
+      await refreshBoards();
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setError(err instanceof Error ? err.message : "Failed to rename board");
+      }
+    }
+  };
+
+  const handleDeleteBoard = async (boardId: number) => {
+    try {
+      await api.deleteBoard(boardId);
+      const list = await refreshBoards();
+      if (boardId === currentBoardId) {
+        setCurrentBoardId(list.length > 0 ? list[0].id : null);
+      }
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setError(err instanceof Error ? err.message : "Failed to delete board");
+      }
+    }
+  };
+
   const handleDragStart = (event: DragStartEvent) => {
     setActiveCardId(event.active.id as string);
   };
@@ -64,7 +158,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     const { active, over } = event;
     setActiveCardId(null);
 
-    if (!over || active.id === over.id || !board) {
+    if (!over || active.id === over.id || !board || currentBoardId === null) {
       return;
     }
 
@@ -73,7 +167,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
 
     const previousBoard = board;
     const updatedColumns = moveCard(board.columns, activeId, overId);
-    
+
     setBoard({
       ...board,
       columns: updatedColumns,
@@ -85,7 +179,12 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
       );
       if (targetColumn) {
         const position = targetColumn.cardIds.indexOf(activeId);
-        const newBoard = await api.moveCard(activeId, targetColumn.id, position);
+        const newBoard = await api.moveCard(
+          currentBoardId,
+          activeId,
+          targetColumn.id,
+          position
+        );
         setBoard(newBoard);
       }
     } catch (err) {
@@ -95,7 +194,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   };
 
   const handleRenameColumn = async (columnId: string, title: string) => {
-    if (!board) return;
+    if (!board || currentBoardId === null) return;
 
     const previousBoard = board;
     setBoard({
@@ -106,7 +205,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     });
 
     try {
-      const newBoard = await api.updateColumnTitle(columnId, title);
+      const newBoard = await api.updateColumnTitle(currentBoardId, columnId, title);
       setBoard(newBoard);
     } catch (err) {
       setBoard(previousBoard);
@@ -115,16 +214,23 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   };
 
   const handleAddCard = async (columnId: string, title: string, details: string) => {
+    if (currentBoardId === null) return;
     try {
-      const newBoard = await api.createCard(columnId, title, details || "No details yet.");
+      const newBoard = await api.createCard(
+        currentBoardId,
+        columnId,
+        title,
+        details || "No details yet."
+      );
       setBoard(newBoard);
+      refreshBoards();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create card");
     }
   };
 
   const handleDeleteCard = async (columnId: string, cardId: string) => {
-    if (!board) return;
+    if (!board || currentBoardId === null) return;
 
     const previousBoard = board;
     setBoard({
@@ -143,8 +249,9 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     });
 
     try {
-      const newBoard = await api.deleteCard(cardId);
+      const newBoard = await api.deleteCard(currentBoardId, cardId);
       setBoard(newBoard);
+      refreshBoards();
     } catch (err) {
       setBoard(previousBoard);
       setError(err instanceof Error ? err.message : "Failed to delete card");
@@ -153,6 +260,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
 
   const handleBoardUpdate = (updatedBoard: api.BoardData) => {
     setBoard(updatedBoard);
+    refreshBoards();
   };
 
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
@@ -178,7 +286,13 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
             <p className="text-lg font-semibold text-red-600">Error</p>
             <p className="mt-2 text-sm text-[var(--gray-text)]">{error}</p>
             <button
-              onClick={loadBoard}
+              onClick={() => {
+                if (currentBoardId !== null) {
+                  setCurrentBoardId(currentBoardId);
+                }
+                setError(null);
+                refreshBoards();
+              }}
               className="mt-4 rounded-full bg-[var(--secondary-purple)] px-6 py-2 text-sm font-semibold text-white transition hover:brightness-110"
             >
               Retry
@@ -215,8 +329,23 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
                 {board.columns.reduce((sum, c) => sum + c.cardIds.length, 0)} cards across {board.columns.length} columns
               </p>
             </div>
+            <div className="ml-2">
+              <BoardSwitcher
+                boards={boards}
+                currentBoardId={currentBoardId}
+                onSelect={handleSelectBoard}
+                onCreate={handleCreateBoard}
+                onRename={handleRenameBoard}
+                onDelete={handleDeleteBoard}
+              />
+            </div>
           </div>
           <div className="flex items-center gap-2">
+            {username && (
+              <span className="hidden text-sm text-[var(--gray-text)] sm:inline">
+                Signed in as <span className="font-semibold text-[var(--navy-dark)]">{username}</span>
+              </span>
+            )}
             <button
               onClick={() => setIsChatOpen(true)}
               className="flex items-center gap-2 rounded-lg bg-[var(--secondary-purple)] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:brightness-110"
@@ -277,6 +406,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
         isOpen={isChatOpen}
         onClose={() => setIsChatOpen(false)}
         onBoardUpdate={handleBoardUpdate}
+        boardId={currentBoardId}
       />
     </div>
   );

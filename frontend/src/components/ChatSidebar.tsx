@@ -8,9 +8,10 @@ type ChatSidebarProps = {
   isOpen: boolean;
   onClose: () => void;
   onBoardUpdate: (board: BoardData) => void;
+  boardId: number | null;
 };
 
-export const ChatSidebar = ({ isOpen, onClose, onBoardUpdate }: ChatSidebarProps) => {
+export const ChatSidebar = ({ isOpen, onClose, onBoardUpdate, boardId }: ChatSidebarProps) => {
   const [messages, setMessages] = useState<ChatMessageType[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -36,7 +37,7 @@ export const ChatSidebar = ({ isOpen, onClose, onBoardUpdate }: ChatSidebarProps
     e.preventDefault();
     
     const trimmedInput = input.trim();
-    if (!trimmedInput || isLoading) return;
+    if (!trimmedInput || isLoading || boardId === null) return;
 
     const userMessage: ChatMessageType = {
       role: "user",
@@ -49,7 +50,7 @@ export const ChatSidebar = ({ isOpen, onClose, onBoardUpdate }: ChatSidebarProps
     setError(null);
 
     try {
-      const response = await sendChatMessage(trimmedInput);
+      const response = await sendChatMessage(boardId, trimmedInput);
       
       const assistantMessage: ChatMessageType = {
         role: "assistant",

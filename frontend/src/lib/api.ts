@@ -18,6 +18,13 @@ function setAuthToken(token: string): void {
 
 function clearAuthToken(): void {
   sessionStorage.removeItem("auth_token");
+  sessionStorage.removeItem("username");
+  sessionStorage.removeItem("user_id");
+}
+
+export function getCurrentUsername(): string | null {
+  if (typeof window === "undefined") return null;
+  return sessionStorage.getItem("username");
 }
 
 async function apiRequest<T>(
@@ -44,21 +51,40 @@ async function apiRequest<T>(
     throw new ApiError(response.status, error.detail || "Request failed");
   }
 
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
   return response.json();
 }
 
-export interface LoginResponse {
+export interface AuthResponse {
   token: string;
   user_id: string;
+  username: string;
 }
 
-export async function login(username: string, password: string): Promise<LoginResponse> {
-  const response = await apiRequest<LoginResponse>("/api/auth/login", {
+function persistAuth(response: AuthResponse): void {
+  setAuthToken(response.token);
+  sessionStorage.setItem("username", response.username);
+  sessionStorage.setItem("user_id", response.user_id);
+}
+
+export async function login(username: string, password: string): Promise<AuthResponse> {
+  const response = await apiRequest<AuthResponse>("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({ username, password }),
   });
-  
-  setAuthToken(response.token);
+  persistAuth(response);
+  return response;
+}
+
+export async function register(username: string, password: string): Promise<AuthResponse> {
+  const response = await apiRequest<AuthResponse>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+  persistAuth(response);
   return response;
 }
 
@@ -87,60 +113,98 @@ export interface BoardData {
   }>;
 }
 
-export async function getBoard(): Promise<BoardData> {
-  return apiRequest("/api/board");
+export interface BoardSummary {
+  id: number;
+  name: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  card_count: number;
 }
 
-export async function updateBoard(board: BoardData): Promise<BoardData> {
-  return apiRequest("/api/board", {
+// --- Board management ---
+
+export async function getBoards(): Promise<BoardSummary[]> {
+  return apiRequest("/api/boards");
+}
+
+export async function createBoard(name: string): Promise<BoardSummary> {
+  return apiRequest("/api/boards", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function renameBoard(boardId: number, name: string): Promise<BoardSummary> {
+  return apiRequest(`/api/boards/${boardId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function deleteBoard(boardId: number): Promise<void> {
+  await apiRequest(`/api/boards/${boardId}`, { method: "DELETE" });
+}
+
+export async function getBoard(boardId: number): Promise<BoardData> {
+  return apiRequest(`/api/boards/${boardId}`);
+}
+
+export async function updateBoard(boardId: number, board: BoardData): Promise<BoardData> {
+  return apiRequest(`/api/boards/${boardId}`, {
     method: "PUT",
     body: JSON.stringify(board),
   });
 }
 
+// --- Cards & columns (board-scoped) ---
+
 export async function createCard(
+  boardId: number,
   columnId: string,
   title: string,
   details: string
 ): Promise<BoardData> {
-  return apiRequest("/api/cards", {
+  return apiRequest(`/api/boards/${boardId}/cards`, {
     method: "POST",
     body: JSON.stringify({ columnId, title, details }),
   });
 }
 
 export async function updateCard(
+  boardId: number,
   cardId: string,
   updates: { title?: string; details?: string }
 ): Promise<BoardData> {
-  return apiRequest(`/api/cards/${cardId}`, {
+  return apiRequest(`/api/boards/${boardId}/cards/${cardId}`, {
     method: "PATCH",
     body: JSON.stringify(updates),
   });
 }
 
-export async function deleteCard(cardId: string): Promise<BoardData> {
-  return apiRequest(`/api/cards/${cardId}`, {
+export async function deleteCard(boardId: number, cardId: string): Promise<BoardData> {
+  return apiRequest(`/api/boards/${boardId}/cards/${cardId}`, {
     method: "DELETE",
   });
 }
 
 export async function moveCard(
+  boardId: number,
   cardId: string,
   targetColumnId: string,
   position: number
 ): Promise<BoardData> {
-  return apiRequest(`/api/cards/${cardId}/move`, {
+  return apiRequest(`/api/boards/${boardId}/cards/${cardId}/move`, {
     method: "PATCH",
     body: JSON.stringify({ targetColumnId, position }),
   });
 }
 
 export async function updateColumnTitle(
+  boardId: number,
   columnId: string,
   title: string
 ): Promise<BoardData> {
-  return apiRequest(`/api/columns/${columnId}`, {
+  return apiRequest(`/api/boards/${boardId}/columns/${columnId}`, {
     method: "PATCH",
     body: JSON.stringify({ title }),
   });
@@ -157,8 +221,11 @@ export interface ChatResponse {
   board: BoardData;
 }
 
-export async function sendChatMessage(message: string): Promise<ChatResponse> {
-  return apiRequest("/api/chat", {
+export async function sendChatMessage(
+  boardId: number,
+  message: string
+): Promise<ChatResponse> {
+  return apiRequest(`/api/boards/${boardId}/chat`, {
     method: "POST",
     body: JSON.stringify({ message }),
   });

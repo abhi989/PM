@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { LoginForm } from "@/components/LoginForm";
-import { isAuthenticated, login, logout } from "@/lib/api";
+import { isAuthenticated, login, register, logout } from "@/lib/api";
 
 export default function Home() {
   const [mounted, setMounted] = useState(false);
@@ -19,6 +19,11 @@ export default function Home() {
     setAuthenticated(true);
   };
 
+  const handleRegister = async (username: string, password: string) => {
+    await register(username, password);
+    setAuthenticated(true);
+  };
+
   const handleLogout = async () => {
     await logout();
     setAuthenticated(false);
@@ -29,7 +34,7 @@ export default function Home() {
   }
 
   if (!authenticated) {
-    return <LoginForm onLogin={handleLogin} />;
+    return <LoginForm onLogin={handleLogin} onRegister={handleRegister} />;
   }
 
   return <KanbanBoard onLogout={handleLogout} />;

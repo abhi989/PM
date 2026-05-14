@@ -16,10 +16,28 @@ const baseBoard: api.BoardData = {
   cards: {},
 };
 
+const boardSummaries: api.BoardSummary[] = [
+  { id: 1, name: "My Board", card_count: 0 },
+  { id: 2, name: "Sprint Planning", card_count: 3 },
+];
+
 describe("KanbanBoard", () => {
   beforeEach(() => {
+    vi.mocked(api.getCurrentUsername).mockReturnValue("user");
+    vi.mocked(api.getBoards).mockResolvedValue(boardSummaries);
     vi.mocked(api.getBoard).mockResolvedValue(baseBoard);
-    vi.mocked(api.updateColumnTitle).mockImplementation(async (columnId, title) => ({
+    vi.mocked(api.createBoard).mockResolvedValue({
+      id: 3,
+      name: "Fresh Board",
+      card_count: 0,
+    });
+    vi.mocked(api.renameBoard).mockResolvedValue({
+      id: 1,
+      name: "Renamed",
+      card_count: 0,
+    });
+    vi.mocked(api.deleteBoard).mockResolvedValue(undefined);
+    vi.mocked(api.updateColumnTitle).mockImplementation(async (_boardId, columnId, title) => ({
       ...baseBoard,
       columns: baseBoard.columns.map((col) =>
         col.id === columnId ? { ...col, title } : col
@@ -28,12 +46,44 @@ describe("KanbanBoard", () => {
     vi.mocked(api.moveCard).mockResolvedValue(baseBoard);
   });
 
-  it("renders five columns", async () => {
+  it("renders five columns for the first board", async () => {
     render(<KanbanBoard />);
     expect(await screen.findAllByTestId(/column-/i)).toHaveLength(5);
+    expect(api.getBoard).toHaveBeenCalledWith(1);
   });
 
-  it("renames a column", async () => {
+  it("shows the current board name in the switcher", async () => {
+    render(<KanbanBoard />);
+    expect(await screen.findByRole("button", { name: /My Board/ })).toBeInTheDocument();
+  });
+
+  it("switches to another board when selected", async () => {
+    render(<KanbanBoard />);
+    const switcher = await screen.findByRole("button", { name: /My Board/ });
+    await userEvent.click(switcher);
+
+    const option = await screen.findByRole("option", { name: /Sprint Planning/ });
+    await userEvent.click(option);
+
+    await waitFor(() => expect(api.getBoard).toHaveBeenCalledWith(2));
+  });
+
+  it("creates a new board and switches to it", async () => {
+    render(<KanbanBoard />);
+    const switcher = await screen.findByRole("button", { name: /My Board/ });
+    await userEvent.click(switcher);
+
+    await userEvent.type(
+      screen.getByLabelText("New board name"),
+      "Fresh Board"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(api.createBoard).toHaveBeenCalledWith("Fresh Board"));
+    await waitFor(() => expect(api.getBoard).toHaveBeenCalledWith(3));
+  });
+
+  it("renames a column via board-scoped api", async () => {
     render(<KanbanBoard />);
     const [column] = await screen.findAllByTestId(/column-/i);
     const input = within(column).getByLabelText("Column title");
@@ -42,7 +92,7 @@ describe("KanbanBoard", () => {
     expect(input).toHaveValue("New Name");
   });
 
-  it("adds and removes a card", async () => {
+  it("adds and removes a card on the current board", async () => {
     const boardWithCard: api.BoardData = {
       ...baseBoard,
       columns: [
@@ -63,11 +113,13 @@ describe("KanbanBoard", () => {
     await userEvent.click(within(column).getByRole("button", { name: /add card/i }));
 
     expect(await within(column).findByText("New card")).toBeInTheDocument();
+    expect(api.createCard).toHaveBeenCalledWith(1, "col-backlog", "New card", "Notes");
 
     await userEvent.click(within(column).getByRole("button", { name: /delete new card/i }));
 
     await waitFor(() =>
       expect(within(column).queryByText("New card")).not.toBeInTheDocument()
     );
+    expect(api.deleteCard).toHaveBeenCalledWith(1, "card-new");
   });
 });

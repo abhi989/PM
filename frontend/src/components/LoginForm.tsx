@@ -4,26 +4,48 @@ import { useState, type FormEvent } from "react";
 
 type LoginFormProps = {
   onLogin: (username: string, password: string) => Promise<void>;
+  onRegister: (username: string, password: string) => Promise<void>;
 };
 
-export const LoginForm = ({ onLogin }: LoginFormProps) => {
+export const LoginForm = ({ onLogin, onRegister }: LoginFormProps) => {
+  const [mode, setMode] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
+  const isRegister = mode === "register";
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
-    setIsLoading(true);
 
+    if (isRegister && username.trim().length < 3) {
+      setError("Username must be at least 3 characters");
+      return;
+    }
+    if (isRegister && password.length < 6) {
+      setError("Password must be at least 6 characters");
+      return;
+    }
+
+    setIsLoading(true);
     try {
-      await onLogin(username, password);
+      if (isRegister) {
+        await onRegister(username.trim(), password);
+      } else {
+        await onLogin(username, password);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      setError(err instanceof Error ? err.message : "Request failed");
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const toggleMode = () => {
+    setMode(isRegister ? "login" : "register");
+    setError("");
   };
 
   return (
@@ -38,7 +60,9 @@ export const LoginForm = ({ onLogin }: LoginFormProps) => {
               Kanban Studio
             </h1>
             <p className="mt-2 text-sm text-[var(--gray-text)]">
-              Sign in to access your board
+              {isRegister
+                ? "Create an account to get started"
+                : "Sign in to access your boards"}
             </p>
           </div>
 
@@ -77,7 +101,7 @@ export const LoginForm = ({ onLogin }: LoginFormProps) => {
                 required
                 disabled={isLoading}
                 className="mt-2 w-full rounded-xl border border-[var(--stroke)] bg-white px-4 py-3 text-sm font-medium text-[var(--navy-dark)] outline-none transition focus:border-[var(--primary-blue)] disabled:opacity-50"
-                placeholder="password"
+                placeholder={isRegister ? "at least 6 characters" : "password"}
               />
             </div>
 
@@ -92,14 +116,33 @@ export const LoginForm = ({ onLogin }: LoginFormProps) => {
               disabled={isLoading}
               className="w-full rounded-full bg-[var(--secondary-purple)] px-6 py-3 text-sm font-semibold uppercase tracking-wide text-white transition hover:brightness-110 disabled:opacity-50"
             >
-              {isLoading ? "Signing in..." : "Sign In"}
+              {isLoading
+                ? isRegister
+                  ? "Creating account..."
+                  : "Signing in..."
+                : isRegister
+                  ? "Create Account"
+                  : "Sign In"}
             </button>
           </form>
 
-          <div className="mt-6 rounded-xl bg-[var(--surface)] px-4 py-3 text-center text-xs text-[var(--gray-text)]">
-            Demo credentials: <span className="font-semibold">user</span> /{" "}
-            <span className="font-semibold">password</span>
-          </div>
+          <button
+            type="button"
+            onClick={toggleMode}
+            disabled={isLoading}
+            className="mt-5 w-full text-center text-sm text-[var(--primary-blue)] transition hover:underline disabled:opacity-50"
+          >
+            {isRegister
+              ? "Already have an account? Sign in"
+              : "Need an account? Create one"}
+          </button>
+
+          {!isRegister && (
+            <div className="mt-4 rounded-xl bg-[var(--surface)] px-4 py-3 text-center text-xs text-[var(--gray-text)]">
+              Demo credentials: <span className="font-semibold">user</span> /{" "}
+              <span className="font-semibold">password</span>
+            </div>
+          )}
         </div>
       </main>
     </div>
