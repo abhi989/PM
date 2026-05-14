@@ -16,6 +16,7 @@ import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import { ChatSidebar } from "@/components/ChatSidebar";
 import { BoardSwitcher } from "@/components/BoardSwitcher";
 import { CardEditModal } from "@/components/CardEditModal";
+import { AddColumnTile } from "@/components/AddColumnTile";
 import { moveCard, type BoardData, type CardMeta } from "@/lib/kanban";
 import * as api from "@/lib/api";
 
@@ -266,6 +267,34 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     }
   };
 
+  const handleCreateColumn = async (title: string) => {
+    if (currentBoardId === null) return;
+    try {
+      const newBoard = await api.createColumn(currentBoardId, title);
+      setBoard(newBoard);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add column");
+    }
+  };
+
+  const handleDeleteColumn = async (columnId: string) => {
+    if (!board || currentBoardId === null) return;
+    const column = board.columns.find((c) => c.id === columnId);
+    const count = column?.cardIds.length ?? 0;
+    const message =
+      count > 0
+        ? `Delete this column and its ${count} card${count === 1 ? "" : "s"}?`
+        : "Delete this column?";
+    if (!window.confirm(message)) return;
+    try {
+      const newBoard = await api.deleteColumn(currentBoardId, columnId);
+      setBoard(newBoard);
+      refreshBoards();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete column");
+    }
+  };
+
   const handleUpdateCard = async (
     cardId: string,
     updates: { title: string; details: string } & CardMeta
@@ -408,8 +437,11 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
                 onAddCard={handleAddCard}
                 onDeleteCard={handleDeleteCard}
                 onEditCard={setEditingCardId}
+                onDeleteColumn={handleDeleteColumn}
+                canDeleteColumn={board.columns.length > 1}
               />
             ))}
+            <AddColumnTile onAdd={handleCreateColumn} />
           </section>
           <DragOverlay>
             {activeCard ? (

@@ -12,6 +12,8 @@ type KanbanColumnProps = {
   onAddCard: (columnId: string, title: string, details: string, meta: CardMeta) => void;
   onDeleteCard: (columnId: string, cardId: string) => void;
   onEditCard: (cardId: string) => void;
+  onDeleteColumn: (columnId: string) => void;
+  canDeleteColumn: boolean;
 };
 
 export const KanbanColumn = ({
@@ -21,6 +23,8 @@ export const KanbanColumn = ({
   onAddCard,
   onDeleteCard,
   onEditCard,
+  onDeleteColumn,
+  canDeleteColumn,
 }: KanbanColumnProps) => {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
 
@@ -47,6 +51,20 @@ export const KanbanColumn = ({
         >
           {cards.length}
         </span>
+        {canDeleteColumn && (
+          <button
+            type="button"
+            onClick={() => onDeleteColumn(column.id)}
+            className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg text-[var(--gray-text)] transition hover:bg-red-50 hover:text-red-600"
+            aria-label={`Delete column ${column.title}`}
+            title="Delete column"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="3 6 5 6 21 6" />
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+            </svg>
+          </button>
+        )}
       </header>
       <div className="mt-3 flex flex-1 flex-col gap-2.5">
         <SortableContext items={column.cardIds} strategy={verticalListSortingStrategy}>

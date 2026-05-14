@@ -44,6 +44,8 @@ describe("KanbanBoard", () => {
       ),
     }));
     vi.mocked(api.moveCard).mockResolvedValue(baseBoard);
+    vi.mocked(api.createColumn).mockResolvedValue(baseBoard);
+    vi.mocked(api.deleteColumn).mockResolvedValue(baseBoard);
     vi.mocked(api.updateCard).mockImplementation(async (_b, cardId, updates) => ({
       ...baseBoard,
       columns: [
@@ -162,5 +164,26 @@ describe("KanbanBoard", () => {
         expect.objectContaining({ title: "After" })
       )
     );
+  });
+
+  it("adds a column", async () => {
+    render(<KanbanBoard />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add column" }));
+    await userEvent.type(screen.getByLabelText("New column name"), "QA");
+    await userEvent.click(screen.getByRole("button", { name: "Add column" }));
+    await waitFor(() => expect(api.createColumn).toHaveBeenCalledWith(1, "QA"));
+  });
+
+  it("deletes a column after confirmation", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<KanbanBoard />);
+    const [column] = await screen.findAllByTestId(/column-/i);
+    await userEvent.click(
+      within(column).getByRole("button", { name: /delete column/i })
+    );
+    await waitFor(() =>
+      expect(api.deleteColumn).toHaveBeenCalledWith(1, "col-backlog")
+    );
+    confirmSpy.mockRestore();
   });
 });

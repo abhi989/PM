@@ -237,6 +237,77 @@ def test_create_card_rejects_invalid_priority(client, token):
     assert response.status_code == 422
 
 
+def test_create_column(client, token):
+    board_id = client.get("/api/boards", headers=auth_headers(token)).json()[0]["id"]
+    before = len(
+        client.get(f"/api/boards/{board_id}", headers=auth_headers(token)).json()["columns"]
+    )
+    data = client.post(
+        f"/api/boards/{board_id}/columns",
+        json={"title": "QA"},
+        headers=auth_headers(token),
+    ).json()
+    assert len(data["columns"]) == before + 1
+    assert data["columns"][-1]["title"] == "QA"
+    assert data["columns"][-1]["cardIds"] == []
+
+
+def test_create_column_blank_title(client, token):
+    board_id = client.get("/api/boards", headers=auth_headers(token)).json()[0]["id"]
+    response = client.post(
+        f"/api/boards/{board_id}/columns",
+        json={"title": "  "},
+        headers=auth_headers(token),
+    )
+    assert response.status_code == 400
+
+
+def test_delete_column_removes_its_cards(client, token):
+    board_id = client.post(
+        "/api/boards", json={"name": "Columns"}, headers=auth_headers(token)
+    ).json()["id"]
+    data = client.post(
+        f"/api/boards/{board_id}/cards",
+        json={"columnId": "col-todo", "title": "Doomed", "details": "D"},
+        headers=auth_headers(token),
+    ).json()
+    card_id = next(iter(data["cards"]))
+
+    data = client.delete(
+        f"/api/boards/{board_id}/columns/col-todo", headers=auth_headers(token)
+    ).json()
+    assert all(c["id"] != "col-todo" for c in data["columns"])
+    assert card_id not in data["cards"]
+
+
+def test_cannot_delete_last_column(client, token):
+    board_id = client.post(
+        "/api/boards", json={"name": "Solo"}, headers=auth_headers(token)
+    ).json()["id"]
+    # Empty board ships with 3 columns; delete down to one.
+    client.delete(f"/api/boards/{board_id}/columns/col-todo", headers=auth_headers(token))
+    client.delete(f"/api/boards/{board_id}/columns/col-progress", headers=auth_headers(token))
+    response = client.delete(
+        f"/api/boards/{board_id}/columns/col-done", headers=auth_headers(token)
+    )
+    assert response.status_code == 400
+
+
+def test_column_ops_require_ownership(client):
+    token_a = _register(client, "colowner")
+    token_b = _register(client, "colintruder")
+    board_a = client.get("/api/boards", headers=auth_headers(token_a)).json()[0]["id"]
+
+    assert client.post(
+        f"/api/boards/{board_a}/columns",
+        json={"title": "x"},
+        headers=auth_headers(token_b),
+    ).status_code == 403
+    assert client.delete(
+        f"/api/boards/{board_a}/columns/col-backlog", headers=auth_headers(token_b)
+    ).status_code == 403
+
+
 def test_cannot_modify_other_users_cards(client):
     token_a = _register(client, "alice2")
     token_b = _register(client, "bob2")

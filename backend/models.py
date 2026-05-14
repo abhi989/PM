@@ -50,6 +50,10 @@ class UpdateColumnRequest(BaseModel):
     title: str
 
 
+class CreateColumnRequest(BaseModel):
+    title: str
+
+
 class CardToAdd(BaseModel):
     columnId: str
     title: str

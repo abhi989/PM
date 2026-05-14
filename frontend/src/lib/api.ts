@@ -222,6 +222,25 @@ export async function updateColumnTitle(
   });
 }
 
+export async function createColumn(
+  boardId: number,
+  title: string
+): Promise<BoardData> {
+  return apiRequest(`/api/boards/${boardId}/columns`, {
+    method: "POST",
+    body: JSON.stringify({ title }),
+  });
+}
+
+export async function deleteColumn(
+  boardId: number,
+  columnId: string
+): Promise<BoardData> {
+  return apiRequest(`/api/boards/${boardId}/columns/${columnId}`, {
+    method: "DELETE",
+  });
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;

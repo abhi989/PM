@@ -13,7 +13,7 @@ import ai_client
 import prompts
 from models import (
     BoardData, CreateCardRequest, UpdateCardRequest, MoveCardRequest,
-    UpdateColumnRequest, ChatRequest, ChatResponse, AIResponse,
+    UpdateColumnRequest, CreateColumnRequest, ChatRequest, ChatResponse, AIResponse,
     RegisterRequest, BoardSummary, CreateBoardRequest, RenameBoardRequest,
 )
 
@@ -284,6 +284,35 @@ def update_column_on_board(board_id: int, column_id: str, request: UpdateColumnR
             break
     else:
         raise HTTPException(status_code=404, detail="Column not found")
+    database.save_board(board_id, data)
+    return data
+
+
+@app.post("/api/boards/{board_id}/columns", response_model=BoardData)
+def create_column_on_board(board_id: int, request: CreateColumnRequest, user_id: str = Depends(get_current_user)):
+    board = _owned_board(board_id, user_id)
+    title = request.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Column title is required")
+    data = board["data"]
+    column_id = f"col-{secrets.token_hex(4)}"
+    data["columns"].append({"id": column_id, "title": title, "cardIds": []})
+    database.save_board(board_id, data)
+    return data
+
+
+@app.delete("/api/boards/{board_id}/columns/{column_id}", response_model=BoardData)
+def delete_column_on_board(board_id: int, column_id: str, user_id: str = Depends(get_current_user)):
+    board = _owned_board(board_id, user_id)
+    data = board["data"]
+    column = next((c for c in data["columns"] if c["id"] == column_id), None)
+    if column is None:
+        raise HTTPException(status_code=404, detail="Column not found")
+    if len(data["columns"]) <= 1:
+        raise HTTPException(status_code=400, detail="Cannot delete the only column")
+    for card_id in column["cardIds"]:
+        data["cards"].pop(card_id, None)
+    data["columns"] = [c for c in data["columns"] if c["id"] != column_id]
     database.save_board(board_id, data)
     return data
 
