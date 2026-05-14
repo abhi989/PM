@@ -67,7 +67,7 @@ export const KanbanColumn = ({
         )}
       </header>
       <div className="mt-3 flex flex-1 flex-col gap-2.5">
-        <SortableContext items={column.cardIds} strategy={verticalListSortingStrategy}>
+        <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
           {cards.map((card) => (
             <KanbanCard
               key={card.id}

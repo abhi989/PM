@@ -186,4 +186,31 @@ describe("KanbanBoard", () => {
     );
     confirmSpy.mockRestore();
   });
+
+  it("filters cards by search text", async () => {
+    const boardWithCards: api.BoardData = {
+      ...baseBoard,
+      columns: [
+        { id: "col-backlog", title: "Backlog", cardIds: ["card-1", "card-2"] },
+        ...baseBoard.columns.slice(1),
+      ],
+      cards: {
+        "card-1": { id: "card-1", title: "Fix login bug", details: "auth" },
+        "card-2": { id: "card-2", title: "Write docs", details: "guide" },
+      },
+    };
+    vi.mocked(api.getBoard).mockResolvedValue(boardWithCards);
+
+    render(<KanbanBoard />);
+    expect(await screen.findByText("Fix login bug")).toBeInTheDocument();
+    expect(screen.getByText("Write docs")).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Search cards"), "login");
+
+    await waitFor(() =>
+      expect(screen.queryByText("Write docs")).not.toBeInTheDocument()
+    );
+    expect(screen.getByText("Fix login bug")).toBeInTheDocument();
+    expect(screen.getByTestId("filter-count")).toHaveTextContent("1 of 2");
+  });
 });

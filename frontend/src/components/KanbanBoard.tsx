@@ -17,7 +17,14 @@ import { ChatSidebar } from "@/components/ChatSidebar";
 import { BoardSwitcher } from "@/components/BoardSwitcher";
 import { CardEditModal } from "@/components/CardEditModal";
 import { AddColumnTile } from "@/components/AddColumnTile";
+import { BoardFilters } from "@/components/BoardFilters";
 import { moveCard, type BoardData, type CardMeta } from "@/lib/kanban";
+import {
+  emptyFilters,
+  collectAssignees,
+  visibleCardIds,
+  type CardFilters,
+} from "@/lib/filters";
 import * as api from "@/lib/api";
 
 type KanbanBoardProps = {
@@ -33,6 +40,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [filters, setFilters] = useState<CardFilters>(emptyFilters);
   const username = typeof window !== "undefined" ? api.getCurrentUsername() : null;
 
   const handleAuthError = useCallback(
@@ -312,6 +320,22 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
   const editingCard = editingCardId ? cardsById[editingCardId] ?? null : null;
 
+  const assignees = useMemo(
+    () => (board ? collectAssignees(board) : []),
+    [board]
+  );
+  const filteredColumns = useMemo(() => {
+    if (!board) return [];
+    return board.columns.map((column) => ({
+      column,
+      cards: visibleCardIds(board, column.cardIds, filters).map(
+        (id) => board.cards[id]
+      ),
+    }));
+  }, [board, filters]);
+  const totalCount = board ? Object.keys(board.cards).length : 0;
+  const matchCount = filteredColumns.reduce((sum, c) => sum + c.cards.length, 0);
+
   if (isLoading) {
     return (
       <div className="relative min-h-screen overflow-hidden">
@@ -421,6 +445,14 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
           </div>
         </header>
 
+        <BoardFilters
+          filters={filters}
+          assignees={assignees}
+          onChange={setFilters}
+          matchCount={matchCount}
+          totalCount={totalCount}
+        />
+
         <DndContext
           sensors={sensors}
           collisionDetection={closestCorners}
@@ -428,11 +460,11 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
           onDragEnd={handleDragEnd}
         >
           <section className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            {board.columns.map((column) => (
+            {filteredColumns.map(({ column, cards }) => (
               <KanbanColumn
                 key={column.id}
                 column={column}
-                cards={column.cardIds.map((cardId) => board.cards[cardId])}
+                cards={cards}
                 onRename={handleRenameColumn}
                 onAddCard={handleAddCard}
                 onDeleteCard={handleDeleteCard}
