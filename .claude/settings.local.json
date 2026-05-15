@@ -9,7 +9,25 @@
       "PowerShell(docker exec kanban-pm *)",
       "PowerShell(docker cp \"C:\\\\Users\\\\AbhishekShah\\\\OneDrive - ELIXIRR\\\\Documents\\\\CursorProjects\\\\pm\\\\backend\\\\tests\\\\test_api.py\" kanban-pm:/app/backend/tests/test_api.py; docker exec kanban-pm sh -c \"rm -rf /app/backend/tests/tests && cd /app/backend && pytest tests/ -v 2>&1\")",
       "Bash(git rm *)",
-      "PowerShell($maxWait = 240; $waited = 0; do { Start-Sleep -Seconds 10; $waited += 10; try { $r = Invoke-WebRequest -Uri \"http://localhost:8000/health\" -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop; if \\($r.StatusCode -eq 200\\) { Write-Host \"Container ready after ${waited}s\"; break } } catch { Write-Host \"Waiting for Docker... ${waited}s\" } } while \\($waited -lt $maxWait\\))"
+      "PowerShell($maxWait = 240; $waited = 0; do { Start-Sleep -Seconds 10; $waited += 10; try { $r = Invoke-WebRequest -Uri \"http://localhost:8000/health\" -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop; if \\($r.StatusCode -eq 200\\) { Write-Host \"Container ready after ${waited}s\"; break } } catch { Write-Host \"Waiting for Docker... ${waited}s\" } } while \\($waited -lt $maxWait\\))",
+      "Bash(python -m pytest tests/ -q)",
+      "Bash(where py *)",
+      "Bash(where python3 *)",
+      "Bash(py --version)",
+      "Bash(uv --version)",
+      "Bash(docker --version)",
+      "Bash(docker run *)",
+      "PowerShell(docker run --rm -v \"${PWD}:/app\" -w /app python:3.12-slim sh -c \"pip install -q fastapi 'uvicorn[standard]' httpx pytest 2>&1 | tail -1 && python -m pytest tests/ -q 2>&1 | tail -40\")",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)",
+      "PowerShell(docker run *)",
+      "Read(//c/c/Users/AbhishekShah/OneDrive - ELIXIRR/Documents/CursorProjects/pm/frontend/**)",
+      "Bash(cat Dockerfile)",
+      "Bash(cat docker/Dockerfile)",
+      "PowerShell(cd \"C:\\\\Users\\\\AbhishekShah\\\\OneDrive - ELIXIRR\\\\Documents\\\\CursorProjects\\\\pm\"; docker stop kanban-pm 2>&1; docker rm kanban-pm 2>&1; docker run -d --name kanban-pm -p 8000:8000 --env-file .env -v \"${PWD}\\\\data:/app/data\" kanban-pm:latest 2>&1; Start-Sleep -Seconds 4; \\(Invoke-WebRequest -Uri http://localhost:8000/health -UseBasicParsing\\).Content)",
+      "PowerShell(\\(Invoke-WebRequest -Uri http://localhost:8000/health -UseBasicParsing\\).Content; cd \"C:\\\\Users\\\\AbhishekShah\\\\OneDrive - ELIXIRR\\\\Documents\\\\CursorProjects\\\\pm\\\\frontend\"; npx playwright test 2>&1 | Select-Object -Last 25)",
+      "Bash(sed -i 's#/WIP limit for In Progress/#/^WIP limit for In Progress$/#g' src/components/KanbanColumn.test.tsx)",
+      "Bash(sed -i 's#/WIP limit for Backlog/#/^WIP limit for Backlog$/#g' src/components/KanbanBoard.test.tsx)"
     ]
   }
 }
