@@ -12,9 +12,14 @@ DB_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "kanban.db")
 @contextmanager
 def get_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    # FastAPI runs sync endpoints in a threadpool, so several requests can hit
+    # SQLite at once. WAL + a busy timeout let writers queue instead of failing
+    # with "database is locked".
+    conn = sqlite3.connect(DB_PATH, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 10000")
     try:
         yield conn
         conn.commit()
@@ -56,10 +61,13 @@ def default_board_data() -> dict:
 
 
 def empty_board_data() -> dict:
+    """A new board: the same columns as the default board, but with no cards."""
     return {
         "columns": [
-            {"id": "col-todo", "title": "To Do", "cardIds": []},
+            {"id": "col-backlog", "title": "Backlog", "cardIds": []},
+            {"id": "col-discovery", "title": "Discovery", "cardIds": []},
             {"id": "col-progress", "title": "In Progress", "cardIds": []},
+            {"id": "col-review", "title": "Review", "cardIds": []},
             {"id": "col-done", "title": "Done", "cardIds": []},
         ],
         "cards": {},

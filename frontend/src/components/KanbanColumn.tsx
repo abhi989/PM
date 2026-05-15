@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -33,13 +33,17 @@ export const KanbanColumn = ({
   const [isEditingWip, setIsEditingWip] = useState(false);
   const [wipInput, setWipInput] = useState("");
 
+  // Stable reference for SortableContext: deriving it inline would create a
+  // new array every render, which disrupts dnd-kit's drag tracking.
+  const cardIds = useMemo(() => cards.map((card) => card.id), [cards]);
+
   // The true column size — independent of any active card filters.
   const cardCount = column.cardIds.length;
-  const overLimit =
-    column.wipLimit !== undefined && cardCount > column.wipLimit;
+  const hasWipLimit = column.wipLimit != null;
+  const overLimit = hasWipLimit && cardCount > (column.wipLimit as number);
 
   const openWipEditor = () => {
-    setWipInput(column.wipLimit !== undefined ? String(column.wipLimit) : "");
+    setWipInput(hasWipLimit ? String(column.wipLimit) : "");
     setIsEditingWip(true);
   };
 
@@ -82,15 +86,13 @@ export const KanbanColumn = ({
           )}
           aria-label={`Set WIP limit for ${column.title}`}
           title={
-            column.wipLimit !== undefined
+            hasWipLimit
               ? `${cardCount} of ${column.wipLimit} (WIP limit)`
               : `${cardCount} cards — click to set a WIP limit`
           }
           data-testid={`wip-badge-${column.id}`}
         >
-          {column.wipLimit !== undefined
-            ? `${cardCount}/${column.wipLimit}`
-            : cardCount}
+          {hasWipLimit ? `${cardCount}/${column.wipLimit}` : cardCount}
         </button>
         {canDeleteColumn && (
           <button
@@ -140,7 +142,7 @@ export const KanbanColumn = ({
       )}
 
       <div className="mt-3 flex flex-1 flex-col gap-2.5">
-        <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
+        <SortableContext items={cardIds} strategy={verticalListSortingStrategy}>
           {cards.map((card) => (
             <KanbanCard
               key={card.id}

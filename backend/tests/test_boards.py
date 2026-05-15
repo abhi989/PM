@@ -141,7 +141,7 @@ def test_card_lifecycle_on_board(client, token):
     # create
     data = client.post(
         f"/api/boards/{board_id}/cards",
-        json={"columnId": "col-todo", "title": "Task", "details": "Do it"},
+        json={"columnId": "col-backlog", "title": "Task", "details": "Do it"},
         headers=auth_headers(token),
     ).json()
     card_id = next(iter(data["cards"]))
@@ -189,7 +189,7 @@ def test_create_card_with_metadata(client, token):
     data = client.post(
         f"/api/boards/{board_id}/cards",
         json={
-            "columnId": "col-todo",
+            "columnId": "col-backlog",
             "title": "Task",
             "details": "Do it",
             "priority": "high",
@@ -211,7 +211,7 @@ def test_update_card_metadata(client, token):
     ).json()["id"]
     data = client.post(
         f"/api/boards/{board_id}/cards",
-        json={"columnId": "col-todo", "title": "Task", "details": "D"},
+        json={"columnId": "col-backlog", "title": "Task", "details": "D"},
         headers=auth_headers(token),
     ).json()
     card_id = next(iter(data["cards"]))
@@ -268,15 +268,15 @@ def test_delete_column_removes_its_cards(client, token):
     ).json()["id"]
     data = client.post(
         f"/api/boards/{board_id}/cards",
-        json={"columnId": "col-todo", "title": "Doomed", "details": "D"},
+        json={"columnId": "col-backlog", "title": "Doomed", "details": "D"},
         headers=auth_headers(token),
     ).json()
     card_id = next(iter(data["cards"]))
 
     data = client.delete(
-        f"/api/boards/{board_id}/columns/col-todo", headers=auth_headers(token)
+        f"/api/boards/{board_id}/columns/col-backlog", headers=auth_headers(token)
     ).json()
-    assert all(c["id"] != "col-todo" for c in data["columns"])
+    assert all(c["id"] != "col-backlog" for c in data["columns"])
     assert card_id not in data["cards"]
 
 
@@ -284,9 +284,11 @@ def test_cannot_delete_last_column(client, token):
     board_id = client.post(
         "/api/boards", json={"name": "Solo"}, headers=auth_headers(token)
     ).json()["id"]
-    # Empty board ships with 3 columns; delete down to one.
-    client.delete(f"/api/boards/{board_id}/columns/col-todo", headers=auth_headers(token))
-    client.delete(f"/api/boards/{board_id}/columns/col-progress", headers=auth_headers(token))
+    # A new board ships with five columns; delete down to one.
+    for column_id in ("col-backlog", "col-discovery", "col-progress", "col-review"):
+        client.delete(
+            f"/api/boards/{board_id}/columns/{column_id}", headers=auth_headers(token)
+        )
     response = client.delete(
         f"/api/boards/{board_id}/columns/col-done", headers=auth_headers(token)
     )
