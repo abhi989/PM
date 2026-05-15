@@ -1,3 +1,4 @@
+import { useState } from "react";
 import clsx from "clsx";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -13,6 +14,7 @@ type KanbanColumnProps = {
   onDeleteCard: (columnId: string, cardId: string) => void;
   onEditCard: (cardId: string) => void;
   onDeleteColumn: (columnId: string) => void;
+  onSetWipLimit: (columnId: string, wipLimit: number | null) => void;
   canDeleteColumn: boolean;
 };
 
@@ -24,16 +26,40 @@ export const KanbanColumn = ({
   onDeleteCard,
   onEditCard,
   onDeleteColumn,
+  onSetWipLimit,
   canDeleteColumn,
 }: KanbanColumnProps) => {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
+  const [isEditingWip, setIsEditingWip] = useState(false);
+  const [wipInput, setWipInput] = useState("");
+
+  // The true column size — independent of any active card filters.
+  const cardCount = column.cardIds.length;
+  const overLimit =
+    column.wipLimit !== undefined && cardCount > column.wipLimit;
+
+  const openWipEditor = () => {
+    setWipInput(column.wipLimit !== undefined ? String(column.wipLimit) : "");
+    setIsEditingWip(true);
+  };
+
+  const submitWip = () => {
+    const trimmed = wipInput.trim();
+    const parsed = trimmed === "" ? null : Number(trimmed);
+    if (parsed !== null && (!Number.isInteger(parsed) || parsed < 1)) {
+      return;
+    }
+    onSetWipLimit(column.id, parsed);
+    setIsEditingWip(false);
+  };
 
   return (
     <section
       ref={setNodeRef}
       className={clsx(
         "flex min-h-[560px] min-w-0 flex-col rounded-2xl border border-[var(--stroke)] bg-[var(--surface-strong)] p-3.5 shadow-[var(--shadow)] transition",
-        isOver && "ring-2 ring-[var(--accent-yellow)] bg-[var(--accent-yellow)]/5"
+        isOver && "ring-2 ring-[var(--accent-yellow)] bg-[var(--accent-yellow)]/5",
+        overLimit && "ring-2 ring-red-300"
       )}
       data-testid={`column-${column.id}`}
     >
@@ -45,12 +71,27 @@ export const KanbanColumn = ({
           className="min-w-0 flex-1 bg-transparent font-display text-[15px] font-semibold text-[var(--navy-dark)] outline-none focus:text-[var(--primary-blue)]"
           aria-label="Column title"
         />
-        <span
-          className="flex h-6 min-w-[24px] flex-shrink-0 items-center justify-center rounded-full bg-[var(--surface)] px-2 text-[11px] font-semibold text-[var(--gray-text)]"
-          title={`${cards.length} cards`}
+        <button
+          type="button"
+          onClick={openWipEditor}
+          className={clsx(
+            "flex h-6 min-w-[24px] flex-shrink-0 items-center justify-center rounded-full px-2 text-[11px] font-semibold transition",
+            overLimit
+              ? "bg-red-100 text-red-700"
+              : "bg-[var(--surface)] text-[var(--gray-text)] hover:text-[var(--navy-dark)]"
+          )}
+          aria-label={`Set WIP limit for ${column.title}`}
+          title={
+            column.wipLimit !== undefined
+              ? `${cardCount} of ${column.wipLimit} (WIP limit)`
+              : `${cardCount} cards — click to set a WIP limit`
+          }
+          data-testid={`wip-badge-${column.id}`}
         >
-          {cards.length}
-        </span>
+          {column.wipLimit !== undefined
+            ? `${cardCount}/${column.wipLimit}`
+            : cardCount}
+        </button>
         {canDeleteColumn && (
           <button
             type="button"
@@ -66,6 +107,38 @@ export const KanbanColumn = ({
           </button>
         )}
       </header>
+
+      {isEditingWip && (
+        <div className="mt-2 flex items-center gap-1.5 rounded-lg border border-[var(--stroke)] bg-[var(--surface)] p-1.5">
+          <input
+            type="number"
+            min={1}
+            value={wipInput}
+            onChange={(e) => setWipInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && submitWip()}
+            placeholder="No limit"
+            aria-label={`WIP limit for ${column.title}`}
+            autoFocus
+            className="min-w-0 flex-1 rounded-md border border-[var(--stroke)] bg-white px-2 py-1 text-xs outline-none focus:border-[var(--primary-blue)]"
+          />
+          <button
+            type="button"
+            onClick={submitWip}
+            className="rounded-md bg-[var(--primary-blue)] px-2 py-1 text-[11px] font-semibold text-white"
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsEditingWip(false)}
+            className="rounded-md px-1.5 py-1 text-[11px] font-semibold text-[var(--gray-text)] hover:text-[var(--navy-dark)]"
+            aria-label="Cancel WIP limit edit"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
       <div className="mt-3 flex flex-1 flex-col gap-2.5">
         <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
           {cards.map((card) => (

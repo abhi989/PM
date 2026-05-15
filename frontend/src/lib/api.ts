@@ -113,6 +113,7 @@ export interface BoardData {
     id: string;
     title: string;
     cardIds: string[];
+    wipLimit?: number;
   }>;
   cards: Record<string, {
     id: string;
@@ -238,6 +239,17 @@ export async function deleteColumn(
 ): Promise<BoardData> {
   return apiRequest(`/api/boards/${boardId}/columns/${columnId}`, {
     method: "DELETE",
+  });
+}
+
+export async function setColumnWipLimit(
+  boardId: number,
+  columnId: string,
+  wipLimit: number | null
+): Promise<BoardData> {
+  return apiRequest(`/api/boards/${boardId}/columns/${columnId}/wip`, {
+    method: "PATCH",
+    body: JSON.stringify({ wipLimit }),
   });
 }
 

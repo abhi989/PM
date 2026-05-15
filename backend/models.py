@@ -17,6 +17,7 @@ class Column(BaseModel):
     id: str
     title: str
     cardIds: list[str]
+    wipLimit: Optional[int] = None
 
 
 class BoardData(BaseModel):
@@ -52,6 +53,10 @@ class UpdateColumnRequest(BaseModel):
 
 class CreateColumnRequest(BaseModel):
     title: str
+
+
+class SetWipLimitRequest(BaseModel):
+    wipLimit: Optional[int] = None
 
 
 class CardToAdd(BaseModel):

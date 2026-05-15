@@ -285,6 +285,16 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     }
   };
 
+  const handleSetWipLimit = async (columnId: string, wipLimit: number | null) => {
+    if (currentBoardId === null) return;
+    try {
+      const newBoard = await api.setColumnWipLimit(currentBoardId, columnId, wipLimit);
+      setBoard(newBoard);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to set WIP limit");
+    }
+  };
+
   const handleDeleteColumn = async (columnId: string) => {
     if (!board || currentBoardId === null) return;
     const column = board.columns.find((c) => c.id === columnId);
@@ -470,6 +480,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
                 onDeleteCard={handleDeleteCard}
                 onEditCard={setEditingCardId}
                 onDeleteColumn={handleDeleteColumn}
+                onSetWipLimit={handleSetWipLimit}
                 canDeleteColumn={board.columns.length > 1}
               />
             ))}

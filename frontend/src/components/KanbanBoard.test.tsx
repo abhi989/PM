@@ -46,6 +46,7 @@ describe("KanbanBoard", () => {
     vi.mocked(api.moveCard).mockResolvedValue(baseBoard);
     vi.mocked(api.createColumn).mockResolvedValue(baseBoard);
     vi.mocked(api.deleteColumn).mockResolvedValue(baseBoard);
+    vi.mocked(api.setColumnWipLimit).mockResolvedValue(baseBoard);
     vi.mocked(api.updateCard).mockImplementation(async (_b, cardId, updates) => ({
       ...baseBoard,
       columns: [
@@ -212,5 +213,19 @@ describe("KanbanBoard", () => {
     );
     expect(screen.getByText("Fix login bug")).toBeInTheDocument();
     expect(screen.getByTestId("filter-count")).toHaveTextContent("1 of 2");
+  });
+
+  it("sets a WIP limit on a column", async () => {
+    render(<KanbanBoard />);
+    await screen.findAllByTestId(/column-/i);
+    await userEvent.click(screen.getByTestId("wip-badge-col-backlog"));
+    await userEvent.type(
+      screen.getByLabelText(/^WIP limit for Backlog$/),
+      "4"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.setColumnWipLimit).toHaveBeenCalledWith(1, "col-backlog", 4)
+    );
   });
 });

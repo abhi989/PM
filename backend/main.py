@@ -13,7 +13,8 @@ import ai_client
 import prompts
 from models import (
     BoardData, CreateCardRequest, UpdateCardRequest, MoveCardRequest,
-    UpdateColumnRequest, CreateColumnRequest, ChatRequest, ChatResponse, AIResponse,
+    UpdateColumnRequest, CreateColumnRequest, SetWipLimitRequest,
+    ChatRequest, ChatResponse, AIResponse,
     RegisterRequest, BoardSummary, CreateBoardRequest, RenameBoardRequest,
 )
 
@@ -297,6 +298,25 @@ def create_column_on_board(board_id: int, request: CreateColumnRequest, user_id:
     data = board["data"]
     column_id = f"col-{secrets.token_hex(4)}"
     data["columns"].append({"id": column_id, "title": title, "cardIds": []})
+    database.save_board(board_id, data)
+    return data
+
+
+@app.patch("/api/boards/{board_id}/columns/{column_id}/wip", response_model=BoardData)
+def set_column_wip_limit(board_id: int, column_id: str, request: SetWipLimitRequest, user_id: str = Depends(get_current_user)):
+    board = _owned_board(board_id, user_id)
+    data = board["data"]
+    if request.wipLimit is not None and request.wipLimit < 1:
+        raise HTTPException(status_code=400, detail="WIP limit must be at least 1")
+    for column in data["columns"]:
+        if column["id"] == column_id:
+            if request.wipLimit is None:
+                column.pop("wipLimit", None)
+            else:
+                column["wipLimit"] = request.wipLimit
+            break
+    else:
+        raise HTTPException(status_code=404, detail="Column not found")
     database.save_board(board_id, data)
     return data
 

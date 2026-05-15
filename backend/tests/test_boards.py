@@ -293,6 +293,46 @@ def test_cannot_delete_last_column(client, token):
     assert response.status_code == 400
 
 
+def test_set_and_clear_wip_limit(client, token):
+    board_id = client.get("/api/boards", headers=auth_headers(token)).json()[0]["id"]
+
+    data = client.patch(
+        f"/api/boards/{board_id}/columns/col-progress/wip",
+        json={"wipLimit": 3},
+        headers=auth_headers(token),
+    ).json()
+    col = next(c for c in data["columns"] if c["id"] == "col-progress")
+    assert col["wipLimit"] == 3
+
+    data = client.patch(
+        f"/api/boards/{board_id}/columns/col-progress/wip",
+        json={"wipLimit": None},
+        headers=auth_headers(token),
+    ).json()
+    col = next(c for c in data["columns"] if c["id"] == "col-progress")
+    assert col.get("wipLimit") is None
+
+
+def test_wip_limit_rejects_zero(client, token):
+    board_id = client.get("/api/boards", headers=auth_headers(token)).json()[0]["id"]
+    response = client.patch(
+        f"/api/boards/{board_id}/columns/col-progress/wip",
+        json={"wipLimit": 0},
+        headers=auth_headers(token),
+    )
+    assert response.status_code == 400
+
+
+def test_wip_limit_unknown_column(client, token):
+    board_id = client.get("/api/boards", headers=auth_headers(token)).json()[0]["id"]
+    response = client.patch(
+        f"/api/boards/{board_id}/columns/col-nope/wip",
+        json={"wipLimit": 2},
+        headers=auth_headers(token),
+    )
+    assert response.status_code == 404
+
+
 def test_column_ops_require_ownership(client):
     token_a = _register(client, "colowner")
     token_b = _register(client, "colintruder")

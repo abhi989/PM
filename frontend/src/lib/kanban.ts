@@ -19,6 +19,7 @@ export type Column = {
   id: string;
   title: string;
   cardIds: string[];
+  wipLimit?: number;
 };
 
 export type BoardData = {
