@@ -32,7 +32,9 @@
       "Bash(sed -i 's/col-todo/col-backlog/g' backend/tests/test_boards.py)",
       "Read(//c/c/Users/AbhishekShah/OneDrive - ELIXIRR/Documents/CursorProjects/pm/backend/tests/**)",
       "PowerShell(Out-Null *)",
-      "PowerShell(docker rm kanban-pm *)"
+      "PowerShell(docker rm kanban-pm *)",
+      "Bash(cp data/kanban.db \"data/kanban.db.bak-chatfix-$\\(date +%s\\)\")",
+      "Read(//c/c/Users/AbhishekShah/OneDrive - ELIXIRR/Documents/CursorProjects/pm/**)"
     ]
   }
 }
