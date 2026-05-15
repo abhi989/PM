@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Kanban Studio is a project management MVP: a Kanban board with AI chat. It runs in a single Docker container serving a Next.js static frontend from a Python FastAPI backend.
+Kanban Studio is a project management application: multi-board Kanban with AI chat. It runs in a single Docker container serving a Next.js static frontend from a Python FastAPI backend.
 
-Login: `user` / `password` (hardcoded for MVP). One board per user. SQLite database at `data/kanban.db`.
+Users register their own accounts (passwords stored as salted PBKDF2 hashes); a default `user` / `password` account is seeded for local development. Each user can own multiple named boards. SQLite database at `data/kanban.db`.
 
 ## Running the App
 
@@ -54,34 +54,41 @@ pytest tests/
 
 ### Data Flow
 
-The board data is stored as a **single JSON blob** in SQLite (`boards.board_data`). All API mutations (create/update/delete/move card, rename column) fetch the full blob, modify it in memory, and write it back.
+Each board's columns/cards are stored as a **single JSON blob** in SQLite (`boards.board_data`), one row per board. All board mutations (create/update/delete/move card, add/rename/delete column, set WIP limit) fetch the full blob, modify it in memory, and write it back. Ownership is enforced on every board-scoped route via `_owned_board()`.
 
 ### Backend (`backend/`)
 
-- `main.py` — FastAPI app with all API routes. Auth is via `Authorization: Bearer <token>` header checked by `get_current_user()` dependency.
-- `auth.py` — In-memory session store. `create_session()` / `get_user_from_token()` / `invalidate_session()`.
-- `database.py` — SQLite helpers. `init_db()`, `get_board()`, `save_board()`, `get_chat_history()`, `add_chat_message()`.
-- `models.py` — Pydantic models for request/response validation, including `AIResponse` and `BoardUpdates` for structured AI output.
+- `main.py` — FastAPI app with all API routes. Auth is via `Authorization: Bearer <token>` header checked by `get_current_user()`. Shared board-mutation helpers (`_add_card`, `_delete_card`, `_move_card`) are reused by both REST routes and the AI chat handler. Board-scoped routes live under `/api/boards/{board_id}/...`; legacy single-board routes are retained and proxy to the user's default board.
+- `auth.py` — PBKDF2 password hashing (`hash_password` / `verify_password`) and an in-memory token→user_id session store.
+- `database.py` — SQLite helpers: user CRUD, board CRUD (`create_board`, `list_boards`, `get_board`, `save_board`, `rename_board`, `delete_board`, `get_or_create_default_board`), per-board chat history, and `init_db()` which also migrates pre-multi-board databases.
+- `models.py` — Pydantic request/response models. `Card` carries optional `priority`/`assignee`/`dueDate`; `Column` carries an optional `wipLimit`. `AIResponse` / `BoardUpdates` structure the AI output.
 - `ai_client.py` — OpenRouter wrapper. `get_completion()` and `get_json_completion()`. Uses `openai/gpt-oss-120b:free`. API key from `OPENROUTER_API_KEY` env var.
 - `prompts.py` — System prompt for the AI Kanban assistant.
 
 ### AI Chat Flow
 
-1. `POST /api/chat` receives a user message.
-2. Backend fetches current board state + last 20 chat messages.
+1. `POST /api/boards/{board_id}/chat` receives a user message (legacy `POST /api/chat` targets the default board).
+2. Backend fetches current board state + last 20 chat messages for that board.
 3. Sends to OpenRouter in JSON mode with `SYSTEM_PROMPT` from `prompts.py`.
 4. AI responds with `{ message, board_updates }` (structured via Pydantic `AIResponse`).
 5. Board updates are applied in order: add → update → delete → move → rename.
-6. Updated board saved to SQLite. Both messages saved to `chat_messages` table.
+6. Updated board saved to SQLite. Both messages saved to `chat_messages` (keyed by `board_id`).
 7. Returns `{ message, board }` to frontend.
 
 ### Frontend (`frontend/src/`)
 
-- `app/` — Next.js app router. `page.tsx` is the entry point; shows `LoginForm` if not authenticated, otherwise `KanbanBoard`.
-- `components/KanbanBoard.tsx` — Main board component. Fetches board from API on mount, manages drag-and-drop via `@dnd-kit`, dispatches API calls with optimistic updates + rollback.
-- `components/ChatSidebar.tsx` + `ChatMessage.tsx` — AI chat UI. Toggled via "AI Chat" button in board header. Sends messages to `/api/chat`, applies returned board state immediately.
-- `lib/api.ts` — API client. All API calls go through here. Auth token stored in `sessionStorage`.
-- `lib/kanban.ts` — Pure functions for board data manipulation (`moveCard`, `createId`). Shared types: `Card`, `Column`, `BoardData`.
+- `app/` — Next.js app router. `page.tsx` is the entry point; shows `LoginForm` (sign in / register) if not authenticated, otherwise `KanbanBoard`.
+- `components/KanbanBoard.tsx` — Main component. Loads the board list + selected board, manages drag-and-drop via `@dnd-kit`, and dispatches API calls with optimistic updates + rollback. Owns board/card/column/filter state.
+- `components/BoardSwitcher.tsx` — Board selector dropdown with create/rename/delete.
+- `components/KanbanColumn.tsx` / `KanbanCard.tsx` / `KanbanCardPreview.tsx` — Column and card rendering, including WIP-limit badge and card metadata badges.
+- `components/CardBadges.tsx` — Priority/assignee/due-date badges (with overdue highlighting).
+- `components/CardEditModal.tsx` — Edit a card's title, details, and metadata.
+- `components/NewCardForm.tsx` / `AddColumnTile.tsx` — Inline creation of cards and columns.
+- `components/BoardFilters.tsx` — Search / priority / assignee filter toolbar.
+- `components/ChatSidebar.tsx` + `ChatMessage.tsx` — AI chat UI, scoped to the current board.
+- `lib/api.ts` — API client. All API calls go through here. Auth token + username stored in `sessionStorage`.
+- `lib/kanban.ts` — Pure board-manipulation helpers (`moveCard`) and shared types (`Card`, `Column`, `BoardData`, `Priority`, `CardMeta`).
+- `lib/filters.ts` — Pure card-filtering logic (`cardMatchesFilters`, `visibleCardIds`, `collectAssignees`).
 
 ### Docker
 
