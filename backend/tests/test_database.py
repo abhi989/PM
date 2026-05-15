@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 import pytest
 import sys
@@ -17,6 +18,48 @@ def temp_db(monkeypatch):
     yield temp_db_path
     if os.path.exists(temp_db_path):
         os.remove(temp_db_path)
+
+
+@pytest.fixture
+def legacy_db_path(monkeypatch):
+    """A database in the original single-board schema, before init_db runs."""
+    temp_dir = tempfile.mkdtemp()
+    path = os.path.join(temp_dir, "legacy_kanban.db")
+    monkeypatch.setattr("database.DB_PATH", path)
+
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE boards (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            board_data TEXT NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        );
+        CREATE TABLE chat_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        );
+        INSERT INTO users (id, username, password_hash) VALUES (1, 'user', 'password');
+        INSERT INTO boards (id, user_id, board_data) VALUES (1, 1, '{"columns": [], "cards": {}}');
+        INSERT INTO chat_messages (user_id, role, content) VALUES (1, 'user', 'legacy hello');
+    """)
+    conn.commit()
+    conn.close()
+
+    yield path
+    if os.path.exists(path):
+        os.remove(path)
 
 
 def test_init_db_creates_tables(temp_db):
@@ -137,6 +180,46 @@ def test_chat_messages_scoped_to_board(temp_db):
     assert [m["content"] for m in msgs1] == ["Hello", "Hi there"]
     msgs2 = database.get_chat_history(b2)
     assert [m["content"] for m in msgs2] == ["Other board"]
+
+
+def _chat_message_columns() -> set[str]:
+    with database.get_db() as conn:
+        return {row[1] for row in conn.execute("PRAGMA table_info(chat_messages)")}
+
+
+def test_migration_rebuilds_legacy_chat_messages(legacy_db_path):
+    """A legacy DB (chat_messages.user_id NOT NULL) must migrate cleanly."""
+    database.init_db()
+
+    cols = _chat_message_columns()
+    assert "board_id" in cols
+    assert "user_id" not in cols
+
+    # Legacy message was remapped onto the user's first board.
+    history = database.get_chat_history(1)
+    assert len(history) == 1
+    assert history[0]["content"] == "legacy hello"
+
+    # New board-scoped inserts succeed (this is the bug that was reported).
+    database.add_chat_message(1, "assistant", "post-migration reply")
+    history = database.get_chat_history(1)
+    assert [m["content"] for m in history] == ["legacy hello", "post-migration reply"]
+
+
+def test_migration_handles_partial_chat_messages(legacy_db_path):
+    """A partially-migrated DB (both user_id and board_id present) is repaired."""
+    # Simulate the broken intermediate state: board_id added, user_id kept.
+    conn = sqlite3.connect(legacy_db_path)
+    conn.execute("ALTER TABLE chat_messages ADD COLUMN board_id INTEGER")
+    conn.execute("UPDATE chat_messages SET board_id = 1")
+    conn.commit()
+    conn.close()
+
+    database.init_db()
+
+    assert "user_id" not in _chat_message_columns()
+    database.add_chat_message(1, "user", "works now")
+    assert database.get_chat_history(1)[-1]["content"] == "works now"
 
 
 def test_get_chat_history_limit(temp_db):

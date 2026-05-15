@@ -123,18 +123,41 @@ def init_db():
         if "created_at" not in board_cols:
             cursor.execute("ALTER TABLE boards ADD COLUMN created_at TIMESTAMP")
 
+        # chat_messages: legacy databases scoped chat to a NOT NULL user_id
+        # column. A partial earlier migration could add board_id but cannot
+        # drop user_id (it is named in a foreign key), so board-scoped inserts
+        # fail the old NOT NULL constraint. Rebuild the table cleanly whenever
+        # the legacy user_id column is still present.
         chat_cols = _column_names(conn, "chat_messages")
-        if "board_id" not in chat_cols and "user_id" in chat_cols:
-            # Map legacy user-scoped chat onto each user's first board.
-            cursor.execute("ALTER TABLE chat_messages ADD COLUMN board_id INTEGER")
+        if "user_id" in chat_cols:
+            if "board_id" not in chat_cols:
+                cursor.execute("ALTER TABLE chat_messages ADD COLUMN board_id INTEGER")
+                cursor.execute("""
+                    UPDATE chat_messages
+                    SET board_id = (
+                        SELECT id FROM boards
+                        WHERE boards.user_id = chat_messages.user_id
+                        ORDER BY id LIMIT 1
+                    )
+                """)
             cursor.execute("""
-                UPDATE chat_messages
-                SET board_id = (
-                    SELECT id FROM boards
-                    WHERE boards.user_id = chat_messages.user_id
-                    ORDER BY id LIMIT 1
+                CREATE TABLE chat_messages_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    board_id INTEGER NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (board_id) REFERENCES boards(id)
                 )
             """)
+            cursor.execute("""
+                INSERT INTO chat_messages_new (id, board_id, role, content, timestamp)
+                SELECT id, board_id, role, content, timestamp
+                FROM chat_messages
+                WHERE board_id IS NOT NULL
+            """)
+            cursor.execute("DROP TABLE chat_messages")
+            cursor.execute("ALTER TABLE chat_messages_new RENAME TO chat_messages")
 
         # Seed a default user for local/dev use.
         cursor.execute("SELECT id, password_hash FROM users WHERE username = ?", ("user",))
