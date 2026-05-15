@@ -9,6 +9,7 @@ export const ChatMessage = ({ role, content }: ChatMessageProps) => {
   return (
     <div
       className={`flex w-full mb-3 ${isUser ? "justify-end" : "justify-start"}`}
+      data-testid={`chat-message-${role}`}
     >
       <div
         className={`max-w-[80%] px-4 py-2.5 rounded-2xl ${

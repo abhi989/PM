@@ -197,6 +197,24 @@ test("column count badge shows a plain number, not a null", async ({ page }) => 
   await expect(badge).toHaveText(/^\d+$/);
 });
 
+test("AI chat replies to a message", async ({ page }) => {
+  await register(page);
+  await page.getByRole("button", { name: "AI Chat" }).click();
+
+  const input = page.getByPlaceholder("Ask me anything...");
+  await input.fill("How many columns are on my board?");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  // The user's message shows immediately.
+  await expect(page.getByTestId("chat-message-user")).toContainText(
+    "How many columns are on my board?"
+  );
+  // The assistant reply comes back from the AI (allow time for the API call).
+  await expect(page.getByTestId("chat-message-assistant")).toBeVisible({
+    timeout: 30_000,
+  });
+});
+
 test("logs out back to the sign-in screen", async ({ page }) => {
   await register(page);
   await page.getByRole("button", { name: "Logout" }).click();
