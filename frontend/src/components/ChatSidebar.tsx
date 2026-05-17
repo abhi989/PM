@@ -19,57 +19,33 @@ export const ChatSidebar = ({ isOpen, onClose, onBoardUpdate, boardId }: ChatSid
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
   useEffect(() => {
-    scrollToBottom();
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   useEffect(() => {
-    if (isOpen && inputRef.current) {
-      inputRef.current.focus();
-    }
+    if (isOpen) inputRef.current?.focus();
   }, [isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
     const trimmedInput = input.trim();
     if (!trimmedInput || isLoading || boardId === null) return;
 
-    const userMessage: ChatMessageType = {
-      role: "user",
-      content: trimmedInput,
-    };
-
-    setMessages((prev) => [...prev, userMessage]);
+    setMessages((prev) => [...prev, { role: "user", content: trimmedInput }]);
     setInput("");
     setIsLoading(true);
     setError(null);
 
     try {
       const response = await sendChatMessage(boardId, trimmedInput);
-      
-      const assistantMessage: ChatMessageType = {
-        role: "assistant",
-        content: response.message,
-      };
-
-      setMessages((prev) => [...prev, assistantMessage]);
+      setMessages((prev) => [...prev, { role: "assistant", content: response.message }]);
       onBoardUpdate(response.board);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send message");
       setMessages((prev) => prev.slice(0, -1));
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") {
-      onClose();
     }
   };
 
@@ -155,7 +131,7 @@ export const ChatSidebar = ({ isOpen, onClose, onBoardUpdate, boardId }: ChatSid
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
+              onKeyDown={(e) => e.key === "Escape" && onClose()}
               placeholder="Ask me anything..."
               disabled={isLoading}
               className="flex-1 px-4 py-2.5 border border-[var(--stroke)] rounded-full focus:outline-none focus:ring-2 focus:ring-[var(--primary-blue)] focus:border-transparent bg-white disabled:opacity-50 disabled:cursor-not-allowed text-sm"

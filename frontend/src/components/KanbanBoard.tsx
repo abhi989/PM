@@ -41,7 +41,7 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
   const [error, setError] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [filters, setFilters] = useState<CardFilters>(emptyFilters);
-  const username = typeof window !== "undefined" ? api.getCurrentUsername() : null;
+  const username = api.getCurrentUsername();
 
   const handleAuthError = useCallback(
     (err: unknown) => {
@@ -116,12 +116,10 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     })
   );
 
-  const cardsById = useMemo(() => board?.cards || {}, [board?.cards]);
+  const cardsById = board?.cards ?? {};
 
   const handleSelectBoard = (boardId: number) => {
-    if (boardId !== currentBoardId) {
-      setCurrentBoardId(boardId);
-    }
+    if (boardId !== currentBoardId) setCurrentBoardId(boardId);
   };
 
   const handleCreateBoard = async (name: string) => {
@@ -250,17 +248,13 @@ export const KanbanBoard = ({ onLogout }: KanbanBoardProps) => {
     if (!board || currentBoardId === null) return;
 
     const previousBoard = board;
+    const { [cardId]: _removed, ...remainingCards } = board.cards;
     setBoard({
       ...board,
-      cards: Object.fromEntries(
-        Object.entries(board.cards).filter(([id]) => id !== cardId)
-      ),
+      cards: remainingCards,
       columns: board.columns.map((column) =>
         column.id === columnId
-          ? {
-              ...column,
-              cardIds: column.cardIds.filter((id) => id !== cardId),
-            }
+          ? { ...column, cardIds: column.cardIds.filter((id) => id !== cardId) }
           : column
       ),
     });

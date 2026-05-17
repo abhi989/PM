@@ -1,21 +1,23 @@
-from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Depends, Header
-from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
-from typing import Optional
+import json
 import logging
 import os
-import json
 import secrets
+from contextlib import asynccontextmanager
+from typing import Optional
+
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+import ai_client
 import auth
 import database
-import ai_client
 import prompts
 from models import (
-    BoardData, CreateCardRequest, UpdateCardRequest, MoveCardRequest,
-    UpdateColumnRequest, CreateColumnRequest, SetWipLimitRequest,
-    ChatRequest, ChatResponse, AIResponse,
-    RegisterRequest, BoardSummary, CreateBoardRequest, RenameBoardRequest,
+    AIResponse, BoardData, BoardSummary, ChatRequest, ChatResponse,
+    CreateBoardRequest, CreateCardRequest, CreateColumnRequest,
+    MoveCardRequest, RegisterRequest, RenameBoardRequest,
+    SetWipLimitRequest, UpdateCardRequest, UpdateColumnRequest,
 )
 
 logging.basicConfig(
@@ -44,19 +46,21 @@ class LoginResponse(BaseModel):
     username: str
 
 
+def _bearer_token(authorization: Optional[str]) -> Optional[str]:
+    if authorization and authorization.startswith("Bearer "):
+        return authorization[7:]
+    return None
+
+
 def get_current_user(authorization: Optional[str] = Header(None)) -> str:
+    token = _bearer_token(authorization)
     if not authorization:
         raise HTTPException(status_code=401, detail="Not authenticated")
-
-    if not authorization.startswith("Bearer "):
+    if token is None:
         raise HTTPException(status_code=401, detail="Invalid authentication scheme")
-
-    token = authorization.replace("Bearer ", "")
     user_id = auth.get_user_from_token(token)
-
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
-
     return user_id
 
 
@@ -70,22 +74,26 @@ def _owned_board(board_id: str, user_id: str) -> dict:
     return board
 
 
-# --- Board mutation helpers (shared by REST + AI chat) ---
-
 _CARD_META_FIELDS = ("priority", "assignee", "dueDate")
+
+
+def _apply_meta(card: dict, meta: Optional[dict]) -> None:
+    if not meta:
+        return
+    for field in _CARD_META_FIELDS:
+        value = meta.get(field)
+        if value is not None:
+            card[field] = value
 
 
 def _add_card(board_data: dict, column_id: str, title: str, details: str,
               meta: Optional[dict] = None) -> str:
     card_id = f"card-{secrets.token_hex(4)}"
     card = {"id": card_id, "title": title, "details": details}
-    for field in _CARD_META_FIELDS:
-        value = (meta or {}).get(field)
-        if value is not None:
-            card[field] = value
-    board_data["cards"][card_id] = card
+    _apply_meta(card, meta)
     for column in board_data["columns"]:
         if column["id"] == column_id:
+            board_data["cards"][card_id] = card
             column["cardIds"].append(card_id)
             return card_id
     raise HTTPException(status_code=404, detail="Column not found")
@@ -109,6 +117,13 @@ def _move_card(board_data: dict, card_id: str, target_column_id: str, position: 
             column["cardIds"].insert(pos, card_id)
             return
     raise HTTPException(status_code=404, detail="Target column not found")
+
+
+def _board_summary(user_id: str, board_id: int) -> dict:
+    for board in database.list_boards(user_id):
+        if board["id"] == board_id:
+            return board
+    raise HTTPException(status_code=404, detail="Board not found")
 
 
 @app.get("/health")
@@ -147,8 +162,8 @@ def login(request: LoginRequest):
 
 @app.post("/api/auth/logout")
 def logout(user_id: str = Depends(get_current_user), authorization: Optional[str] = Header(None)):
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization.replace("Bearer ", "")
+    token = _bearer_token(authorization)
+    if token:
         auth.invalidate_session(token)
     return {"message": "Logged out successfully"}
 
@@ -167,7 +182,6 @@ def me(user_id: str = Depends(get_current_user)):
 def list_boards(user_id: str = Depends(get_current_user)):
     boards = database.list_boards(user_id)
     if not boards:
-        # Ensure every user always has at least one board.
         database.get_or_create_default_board(user_id)
         boards = database.list_boards(user_id)
     return boards
@@ -179,10 +193,7 @@ def create_board(request: CreateBoardRequest, user_id: str = Depends(get_current
     if not name:
         raise HTTPException(status_code=400, detail="Board name is required")
     board_id = database.create_board(user_id, name, database.empty_board_data())
-    for board in database.list_boards(user_id):
-        if board["id"] == board_id:
-            return board
-    raise HTTPException(status_code=500, detail="Board creation failed")
+    return _board_summary(user_id, board_id)
 
 
 @app.get("/api/boards/{board_id}", response_model=BoardData)
@@ -205,10 +216,7 @@ def rename_board(board_id: int, request: RenameBoardRequest, user_id: str = Depe
     if not name:
         raise HTTPException(status_code=400, detail="Board name is required")
     database.rename_board(board_id, name)
-    for board in database.list_boards(user_id):
-        if board["id"] == board_id:
-            return board
-    raise HTTPException(status_code=404, detail="Board not found")
+    return _board_summary(user_id, board_id)
 
 
 @app.delete("/api/boards/{board_id}")
@@ -224,8 +232,7 @@ def delete_board(board_id: int, user_id: str = Depends(get_current_user)):
 
 @app.post("/api/boards/{board_id}/cards", response_model=BoardData)
 def create_card_on_board(board_id: int, request: CreateCardRequest, user_id: str = Depends(get_current_user)):
-    board = _owned_board(board_id, user_id)
-    data = board["data"]
+    data = _owned_board(board_id, user_id)["data"]
     _add_card(data, request.columnId, request.title, request.details, meta={
         "priority": request.priority,
         "assignee": request.assignee,
@@ -237,26 +244,22 @@ def create_card_on_board(board_id: int, request: CreateCardRequest, user_id: str
 
 @app.patch("/api/boards/{board_id}/cards/{card_id}", response_model=BoardData)
 def update_card_on_board(board_id: int, card_id: str, request: UpdateCardRequest, user_id: str = Depends(get_current_user)):
-    board = _owned_board(board_id, user_id)
-    data = board["data"]
-    if card_id not in data["cards"]:
+    data = _owned_board(board_id, user_id)["data"]
+    card = data["cards"].get(card_id)
+    if card is None:
         raise HTTPException(status_code=404, detail="Card not found")
     if request.title is not None:
-        data["cards"][card_id]["title"] = request.title
+        card["title"] = request.title
     if request.details is not None:
-        data["cards"][card_id]["details"] = request.details
-    for field in _CARD_META_FIELDS:
-        value = getattr(request, field)
-        if value is not None:
-            data["cards"][card_id][field] = value
+        card["details"] = request.details
+    _apply_meta(card, {f: getattr(request, f) for f in _CARD_META_FIELDS})
     database.save_board(board_id, data)
     return data
 
 
 @app.delete("/api/boards/{board_id}/cards/{card_id}", response_model=BoardData)
 def delete_card_on_board(board_id: int, card_id: str, user_id: str = Depends(get_current_user)):
-    board = _owned_board(board_id, user_id)
-    data = board["data"]
+    data = _owned_board(board_id, user_id)["data"]
     if card_id not in data["cards"]:
         raise HTTPException(status_code=404, detail="Card not found")
     _delete_card(data, card_id)
@@ -266,8 +269,7 @@ def delete_card_on_board(board_id: int, card_id: str, user_id: str = Depends(get
 
 @app.patch("/api/boards/{board_id}/cards/{card_id}/move", response_model=BoardData)
 def move_card_on_board(board_id: int, card_id: str, request: MoveCardRequest, user_id: str = Depends(get_current_user)):
-    board = _owned_board(board_id, user_id)
-    data = board["data"]
+    data = _owned_board(board_id, user_id)["data"]
     if card_id not in data["cards"]:
         raise HTTPException(status_code=404, detail="Card not found")
     _move_card(data, card_id, request.targetColumnId, request.position)
@@ -277,8 +279,7 @@ def move_card_on_board(board_id: int, card_id: str, request: MoveCardRequest, us
 
 @app.patch("/api/boards/{board_id}/columns/{column_id}", response_model=BoardData)
 def update_column_on_board(board_id: int, column_id: str, request: UpdateColumnRequest, user_id: str = Depends(get_current_user)):
-    board = _owned_board(board_id, user_id)
-    data = board["data"]
+    data = _owned_board(board_id, user_id)["data"]
     for column in data["columns"]:
         if column["id"] == column_id:
             column["title"] = request.title
@@ -291,11 +292,10 @@ def update_column_on_board(board_id: int, column_id: str, request: UpdateColumnR
 
 @app.post("/api/boards/{board_id}/columns", response_model=BoardData)
 def create_column_on_board(board_id: int, request: CreateColumnRequest, user_id: str = Depends(get_current_user)):
-    board = _owned_board(board_id, user_id)
     title = request.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="Column title is required")
-    data = board["data"]
+    data = _owned_board(board_id, user_id)["data"]
     column_id = f"col-{secrets.token_hex(4)}"
     data["columns"].append({"id": column_id, "title": title, "cardIds": []})
     database.save_board(board_id, data)
@@ -304,10 +304,9 @@ def create_column_on_board(board_id: int, request: CreateColumnRequest, user_id:
 
 @app.patch("/api/boards/{board_id}/columns/{column_id}/wip", response_model=BoardData)
 def set_column_wip_limit(board_id: int, column_id: str, request: SetWipLimitRequest, user_id: str = Depends(get_current_user)):
-    board = _owned_board(board_id, user_id)
-    data = board["data"]
     if request.wipLimit is not None and request.wipLimit < 1:
         raise HTTPException(status_code=400, detail="WIP limit must be at least 1")
+    data = _owned_board(board_id, user_id)["data"]
     for column in data["columns"]:
         if column["id"] == column_id:
             if request.wipLimit is None:
@@ -323,8 +322,7 @@ def set_column_wip_limit(board_id: int, column_id: str, request: SetWipLimitRequ
 
 @app.delete("/api/boards/{board_id}/columns/{column_id}", response_model=BoardData)
 def delete_column_on_board(board_id: int, column_id: str, user_id: str = Depends(get_current_user)):
-    board = _owned_board(board_id, user_id)
-    data = board["data"]
+    data = _owned_board(board_id, user_id)["data"]
     column = next((c for c in data["columns"] if c["id"] == column_id), None)
     if column is None:
         raise HTTPException(status_code=404, detail="Column not found")
@@ -345,13 +343,11 @@ async def _run_chat(board_id: int, board_data: dict, message: str) -> ChatRespon
         {"role": msg["role"], "content": msg["content"]} for msg in chat_history
     ]
 
-    board_json = json.dumps(board_data, indent=2)
-    prompt = f"""Current board state:
-{board_json}
-
-User request: {message}
-
-Please respond with a JSON object containing 'message' and optionally 'board_updates'."""
+    prompt = (
+        f"Current board state:\n{json.dumps(board_data, indent=2)}\n\n"
+        f"User request: {message}\n\n"
+        "Please respond with a JSON object containing 'message' and optionally 'board_updates'."
+    )
 
     try:
         ai_response_data = await ai_client.get_json_completion(
@@ -364,9 +360,8 @@ Please respond with a JSON object containing 'message' and optionally 'board_upd
         database.add_chat_message(board_id, "user", message)
         database.add_chat_message(board_id, "assistant", ai_response.message)
 
-        if ai_response.board_updates:
-            updates = ai_response.board_updates
-
+        updates = ai_response.board_updates
+        if updates:
             for card_to_add in updates.cards_to_add:
                 try:
                     _add_card(board_data, card_to_add.columnId, card_to_add.title,
@@ -379,16 +374,14 @@ Please respond with a JSON object containing 'message' and optionally 'board_upd
                     pass
 
             for card_to_update in updates.cards_to_update:
-                if card_to_update.cardId in board_data["cards"]:
-                    target = board_data["cards"][card_to_update.cardId]
-                    if card_to_update.title is not None:
-                        target["title"] = card_to_update.title
-                    if card_to_update.details is not None:
-                        target["details"] = card_to_update.details
-                    for field in _CARD_META_FIELDS:
-                        value = getattr(card_to_update, field)
-                        if value is not None:
-                            target[field] = value
+                target = board_data["cards"].get(card_to_update.cardId)
+                if target is None:
+                    continue
+                if card_to_update.title is not None:
+                    target["title"] = card_to_update.title
+                if card_to_update.details is not None:
+                    target["details"] = card_to_update.details
+                _apply_meta(target, {f: getattr(card_to_update, f) for f in _CARD_META_FIELDS})
 
             for card_id in updates.cards_to_delete:
                 if card_id in board_data["cards"]:

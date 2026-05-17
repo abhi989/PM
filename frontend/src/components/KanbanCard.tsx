@@ -19,14 +19,9 @@ export const KanbanCard = ({ card, onDelete, onEdit }: KanbanCardProps) => {
     transition,
   };
 
-  const handleDelete = (event: React.MouseEvent<HTMLButtonElement>) => {
+  const stopAnd = (fn: () => void) => (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
-    onDelete(card.id);
-  };
-
-  const handleEdit = (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    onEdit(card.id);
+    fn();
   };
 
   return (
@@ -56,7 +51,7 @@ export const KanbanCard = ({ card, onDelete, onEdit }: KanbanCardProps) => {
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={handleEdit}
+            onClick={stopAnd(() => onEdit(card.id))}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--gray-text)] opacity-0 transition group-hover:opacity-100 hover:bg-[var(--primary-blue)]/10 hover:text-[var(--primary-blue)] focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-[var(--primary-blue)]/30"
             aria-label={`Edit ${card.title}`}
             title="Edit card"
@@ -69,7 +64,7 @@ export const KanbanCard = ({ card, onDelete, onEdit }: KanbanCardProps) => {
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={handleDelete}
+            onClick={stopAnd(() => onDelete(card.id))}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--gray-text)] opacity-0 transition group-hover:opacity-100 hover:bg-red-50 hover:text-red-600 focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-red-200"
             aria-label={`Delete ${card.title}`}
             title="Delete card"

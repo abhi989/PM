@@ -22,9 +22,8 @@ export function filtersActive(filters: CardFilters): boolean {
 
 export function cardMatchesFilters(card: Card, filters: CardFilters): boolean {
   const search = filters.search.trim().toLowerCase();
-  if (search) {
-    const haystack = `${card.title} ${card.details}`.toLowerCase();
-    if (!haystack.includes(search)) return false;
+  if (search && !`${card.title} ${card.details}`.toLowerCase().includes(search)) {
+    return false;
   }
   if (filters.priority !== "all" && card.priority !== filters.priority) {
     return false;
@@ -35,7 +34,6 @@ export function cardMatchesFilters(card: Card, filters: CardFilters): boolean {
   return true;
 }
 
-/** Distinct, sorted list of assignees present on the board. */
 export function collectAssignees(board: BoardData): string[] {
   const set = new Set<string>();
   for (const card of Object.values(board.cards)) {
@@ -44,7 +42,6 @@ export function collectAssignees(board: BoardData): string[] {
   return [...set].sort((a, b) => a.localeCompare(b));
 }
 
-/** Card IDs in a column that pass the active filters, preserving order. */
 export function visibleCardIds(
   board: BoardData,
   columnCardIds: string[],

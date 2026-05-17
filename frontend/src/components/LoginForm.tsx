@@ -20,22 +20,21 @@ export const LoginForm = ({ onLogin, onRegister }: LoginFormProps) => {
     event.preventDefault();
     setError("");
 
-    if (isRegister && username.trim().length < 3) {
-      setError("Username must be at least 3 characters");
-      return;
-    }
-    if (isRegister && password.length < 6) {
-      setError("Password must be at least 6 characters");
-      return;
+    if (isRegister) {
+      if (username.trim().length < 3) {
+        setError("Username must be at least 3 characters");
+        return;
+      }
+      if (password.length < 6) {
+        setError("Password must be at least 6 characters");
+        return;
+      }
     }
 
     setIsLoading(true);
     try {
-      if (isRegister) {
-        await onRegister(username.trim(), password);
-      } else {
-        await onLogin(username, password);
-      }
+      const action = isRegister ? onRegister : onLogin;
+      await action(isRegister ? username.trim() : username, password);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Request failed");
     } finally {
@@ -47,6 +46,10 @@ export const LoginForm = ({ onLogin, onRegister }: LoginFormProps) => {
     setMode(isRegister ? "login" : "register");
     setError("");
   };
+
+  let submitLabel: string;
+  if (isLoading) submitLabel = isRegister ? "Creating account..." : "Signing in...";
+  else submitLabel = isRegister ? "Create Account" : "Sign In";
 
   return (
     <div className="relative min-h-screen overflow-hidden">
@@ -116,13 +119,7 @@ export const LoginForm = ({ onLogin, onRegister }: LoginFormProps) => {
               disabled={isLoading}
               className="w-full rounded-full bg-[var(--secondary-purple)] px-6 py-3 text-sm font-semibold uppercase tracking-wide text-white transition hover:brightness-110 disabled:opacity-50"
             >
-              {isLoading
-                ? isRegister
-                  ? "Creating account..."
-                  : "Signing in..."
-                : isRegister
-                  ? "Create Account"
-                  : "Sign In"}
+              {submitLabel}
             </button>
           </form>
 

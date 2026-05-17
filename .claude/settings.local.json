@@ -34,7 +34,15 @@
       "PowerShell(Out-Null *)",
       "PowerShell(docker rm kanban-pm *)",
       "Bash(cp data/kanban.db \"data/kanban.db.bak-chatfix-$\\(date +%s\\)\")",
-      "Read(//c/c/Users/AbhishekShah/OneDrive - ELIXIRR/Documents/CursorProjects/pm/**)"
+      "Read(//c/c/Users/AbhishekShah/OneDrive - ELIXIRR/Documents/CursorProjects/pm/**)",
+      "PowerShell(Start-Process \"http://localhost:8000\"; Write-Output \"Opened http://localhost:8000 in your browser\")",
+      "mcp__context7__resolve-library-id",
+      "mcp__context7__query-docs",
+      "Skill(agent-browser)",
+      "Bash(npx vitest *)",
+      "Bash(python -m pytest tests/ -x --tb=short)",
+      "Bash(python -m pytest tests/)",
+      "PowerShell(python -m pytest backend/tests/ 2>&1 | Select-Object -Last 60)"
     ]
   }
 }

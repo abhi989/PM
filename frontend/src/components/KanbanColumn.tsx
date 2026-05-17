@@ -39,20 +39,19 @@ export const KanbanColumn = ({
 
   // The true column size — independent of any active card filters.
   const cardCount = column.cardIds.length;
-  const hasWipLimit = column.wipLimit != null;
-  const overLimit = hasWipLimit && cardCount > (column.wipLimit as number);
+  const wipLimit = column.wipLimit;
+  const hasWipLimit = wipLimit != null;
+  const overLimit = hasWipLimit && cardCount > wipLimit;
 
   const openWipEditor = () => {
-    setWipInput(hasWipLimit ? String(column.wipLimit) : "");
+    setWipInput(hasWipLimit ? String(wipLimit) : "");
     setIsEditingWip(true);
   };
 
   const submitWip = () => {
     const trimmed = wipInput.trim();
     const parsed = trimmed === "" ? null : Number(trimmed);
-    if (parsed !== null && (!Number.isInteger(parsed) || parsed < 1)) {
-      return;
-    }
+    if (parsed !== null && (!Number.isInteger(parsed) || parsed < 1)) return;
     onSetWipLimit(column.id, parsed);
     setIsEditingWip(false);
   };

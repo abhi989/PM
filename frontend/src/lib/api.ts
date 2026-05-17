@@ -12,10 +12,6 @@ function getAuthToken(): string | null {
   return sessionStorage.getItem("auth_token");
 }
 
-function setAuthToken(token: string): void {
-  sessionStorage.setItem("auth_token", token);
-}
-
 function clearAuthToken(): void {
   sessionStorage.removeItem("auth_token");
   sessionStorage.removeItem("username");
@@ -36,25 +32,16 @@ async function apiRequest<T>(
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string>),
   };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
-
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, { ...options, headers });
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: "Unknown error" }));
     throw new ApiError(response.status, error.detail || "Request failed");
   }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
+  if (response.status === 204) return undefined as T;
   return response.json();
 }
 
@@ -65,7 +52,7 @@ export interface AuthResponse {
 }
 
 function persistAuth(response: AuthResponse): void {
-  setAuthToken(response.token);
+  sessionStorage.setItem("auth_token", response.token);
   sessionStorage.setItem("username", response.username);
   sessionStorage.setItem("user_id", response.user_id);
 }
